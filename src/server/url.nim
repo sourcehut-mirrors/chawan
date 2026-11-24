@@ -377,7 +377,7 @@ proc punyEncode(s: openArray[char]): Opt[string] =
     if m == n:
       continue
     let delta2 = uint64(delta) + uint64(m - n - 1) * uint64(h + 1)
-    if uint64(delta) > uint64(uint32.high): # overflow
+    if uint64(delta2) > uint64(uint32.high): # overflow
       return err()
     delta = uint32(delta2)
     n = m
