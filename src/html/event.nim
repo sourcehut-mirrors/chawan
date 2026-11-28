@@ -358,8 +358,8 @@ jsClassDef(CustomEvent):
   proc initCustomEvent(ctx: JSContext; this: CustomEvent; eventType: CAtom;
       bubbles, cancelable: bool; detail: JSValueConst) {.jsfunc.} =
     if efDispatch notin this.flags:
-      this.detail = ctx.dupTrace(detail)
       this.asEvent.initialize(eventType, bubbles, cancelable)
+      this.detail = ctx.dupTrace(detail)
 
 # MessageEvent
 jsClassDef(MessageEvent):
@@ -443,13 +443,12 @@ jsClassDef(UIEvent):
     return event
 
   proc initUIEvent(this: UIEvent; eventType: CAtom; bubbles = false;
-      cancelable = false; view = EventTargetWindowNull(nil); detail = 0i32)
+      cancelable = false; view = EventTargetWindowNull(nil); detail = 0'i32)
       {.jsfunc.} =
-    this.eventType = eventType
-    this.flags.toggleIf(efBubbles, bubbles)
-    this.flags.toggleIf(efCancelable, cancelable)
-    this.view = EventTarget(view)
-    this.detail = detail
+    if efDispatch notin this.flags:
+      this.asEvent.initialize(eventType, bubbles, cancelable)
+      this.view = EventTarget(view)
+      this.detail = detail
 
 type EventModifierInit = object of UIEventInit
   ctrlKey {.jsdefault.}: bool
