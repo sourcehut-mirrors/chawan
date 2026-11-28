@@ -5549,7 +5549,11 @@ proc reflectAttr(element: Element; ctx: JSContext; name: CAtom;
   else:
     element.reflectLocalAttr(ctx, name, value, oldValue)
   element.asNode.document.invalidateCollections()
-  element.invalidate()
+  let parent = element.asNode.parentElement
+  if parent != nil:
+    parent.invalidate();
+  else:
+    element.invalidate()
 
 proc reflectAttr(element: Element; ctx: JSContext; attr: AttrData;
     oldValue: StrNil) =

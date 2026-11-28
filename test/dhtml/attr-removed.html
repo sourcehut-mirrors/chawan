@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<style>
+#x { color: green }
+[test] ~ div > div#x { color: red }
+</style>
+<div test id=y></div>
+<div></div>
+<div>
+<div id=x>green</div>
+</div>
+<script>
+document.documentElement.getBoundingClientRect();
+window.onload = () => {
+	y.removeAttribute("test");
+}
+</script>
