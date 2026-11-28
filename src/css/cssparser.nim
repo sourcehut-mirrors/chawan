@@ -690,7 +690,7 @@ proc consumeDelimToken(iq: openArray[char]; n: var int): CSSToken =
 # next, next(1)
 proc startsWithIdentSequenceDash(iq: openArray[char]; n: int): bool =
   return n < iq.len and iq[n] in IdentStart + {'-'} or
-    n + 1 < iq.len and iq[n] == '\\' and iq[n + 1] != '\n'
+    n + 1 < iq.len and iq[n] == '\\' and iq[n + 1] notin {'\n', '\f', '\r'}
 
 # next, next(1), next(2)
 proc startsWithIdentSequence(iq: openArray[char]; n: int): bool =
@@ -699,11 +699,12 @@ proc startsWithIdentSequence(iq: openArray[char]; n: int): bool =
   case iq[n]
   of '-':
     return n + 1 < iq.len and iq[n + 1] in IdentStart + {'-'} or
-      n + 2 < iq.len and iq[n + 1] == '\\' and iq[n + 2] != '\n'
+      n + 2 < iq.len and iq[n + 1] == '\\' and
+      iq[n + 2] notin {'\n', '\f', '\r'}
   of IdentStart:
     return true
   of '\\':
-    return n + 1 < iq.len and iq[n + 1] != '\n'
+    return n + 1 < iq.len and iq[n + 1] notin {'\n', '\f', '\r'}
   else:
     return false
 
@@ -743,14 +744,20 @@ proc consumeStringToken(iq: openArray[char]; ending: char; n: var int):
   while m < iq.len:
     let c = iq[m]
     case c
-    of '\n':
+    of '\n', '\f', '\r':
+      if c == '\r' and m + 1 < iq.len and iq[m + 1] == '\n':
+        inc m
       n = m
       return CSSToken(t: cttBadString)
     of '\\':
       inc m
-      if m < iq.len and iq[m] != '\n':
-        iq.consumeEscape(s, m)
-        continue
+      if m < iq.len:
+        let c2 = iq[m]
+        if c2 notin {'\n', '\f', '\r'}:
+          iq.consumeEscape(s, m)
+          continue
+        if c == '\r' and c2 == '\n':
+          inc m
     elif c == ending:
       inc m
       break
@@ -765,7 +772,7 @@ proc consumeIdentSequence(iq: openArray[char]; n: var int): Str =
   var m = n
   while m < iq.len:
     let c = iq[m]
-    if c == '\\' and m + 1 < iq.len and iq[m + 1] != '\n':
+    if c == '\\' and m + 1 < iq.len and iq[m + 1] notin {'\n', '\f', '\r'}:
       inc m
       iq.consumeEscape(s, m)
       continue
@@ -833,7 +840,7 @@ proc consumeBadURL(iq: openArray[char]; n: int): int =
     inc n
     if c == ')':
       break
-    if c == '\\' and n < iq.len and iq[n] != '\n':
+    if c == '\\' and n < iq.len and iq[n] notin {'\n', '\f', '\r'}:
       iq.consumeEscape(dummy, n)
   n
 
@@ -862,7 +869,7 @@ proc consumeURL(iq: openArray[char]; n: var int): CSSToken =
       n = iq.consumeBadURL(m)
       return CSSToken(t: cttBadUrl)
     of '\\':
-      if m < iq.len and iq[m] != '\n':
+      if m < iq.len and iq[m] notin {'\n', '\f', '\r'}:
         iq.consumeEscape(buf, m)
       else:
         n = iq.consumeBadURL(m)
@@ -916,7 +923,8 @@ proc consume(iq: openArray[char]; n: var int): CSSToken =
     return iq.consumeStringToken(c, n)
   of '#':
     if n < iq.len and iq[n] in Ident or
-        n + 1 < iq.len and iq[n] == '\\' and iq[n + 1] != '\n':
+        n + 1 < iq.len and iq[n] == '\\' and
+        iq[n + 1] notin {'\n', '\f', '\r'}:
       var flags: set[CSSTokenFlag] = {}
       if iq.startsWithIdentSequence(n):
         flags.incl(ctfId)
@@ -969,7 +977,7 @@ proc consume(iq: openArray[char]; n: var int): CSSToken =
     return cssDelimToken('@')
   of '[': return CSSToken(t: cttLbracket)
   of '\\':
-    if n < iq.len and iq[n] != '\n':
+    if n < iq.len and iq[n] notin {'\n', '\f', '\r'}:
       dec n
       return iq.consumeIdentLikeToken(n)
     return cssDelimToken('\\')
@@ -1001,7 +1009,7 @@ proc tokenPair*(t: CSSTokenType): CSSTokenType =
   of cttLbrace: return cttRbrace
   else: return t
 
-# iqp *must* be NUL-terminated, because parseFloat32 relies on it.
+# iq *must* be NUL-terminated, because parseFloat32 relies on it.
 proc initCSSParser*(iq: sink Str): CSSParser =
   CSSParser(iq: iq)
 
