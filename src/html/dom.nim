@@ -4038,9 +4038,9 @@ jsClassPublicDef(Document):
       JSValue {.jsfunc.} =
     let event = case atom.toStaticAtomLower()
     of satMessageevent:
-      ctx.newMessageEvent(satUempty.view()).asEvent
+      newMessageEvent(satUempty.view()).asEvent
     of satCustomevent:
-      ctx.newCustomEvent(satUempty.view()).asEvent
+      newCustomEvent(satUempty.view()).asEvent
     of satEvent, satEvents, satHtmlevents, satSvgevents:
       newEvent(satUempty, EventTarget(nil), bubbles = false,
         cancelable = false)

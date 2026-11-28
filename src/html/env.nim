@@ -732,7 +732,7 @@ type PostMessageEnv {.final.} = ref object of JSTaskEnv
 
 proc postMessageJob(ctx: JSContext; env: JSTaskEnv): Opt[void] =
   let env = PostMessageEnv(env)
-  let event = ctx.newMessageEvent(satMessage.view(),
+  let event = newMessageEvent(satMessage.view(),
     MessageEventInit(data: move(env.data)))
   if event != nil:
     let window = ctx.getWindow()

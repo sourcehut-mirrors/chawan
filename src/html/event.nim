@@ -343,7 +343,7 @@ jsClassDef(CustomEvent):
 
   jsget CustomEvent, detail
 
-  proc newCustomEvent*(ctx: JSContext; eventType: CAtom;
+  proc newCustomEvent*(eventType: CAtom;
       eventInitDict: sink CustomEventInit = CustomEventInit(
         detail: trace(JS_NULL)
       )): CustomEvent {.jsctor.} =
@@ -368,7 +368,7 @@ jsClassDef(MessageEvent):
   jsget MessageEvent, data
   jsget MessageEvent, origin
 
-  proc newMessageEvent*(ctx: JSContext; eventType: CAtom;
+  proc newMessageEvent*(eventType: CAtom;
       eventInit: sink MessageEventInit = MessageEventInit(
         data: trace(JS_NULL)
       )): MessageEvent {.jsctor.} =
@@ -834,7 +834,7 @@ proc fromJS(ctx: JSContext; options: JSValueConst; res: var FlattenMoreResult):
   )
   fjOk
 
-proc removeInternalEventListener(ctx: JSContext; eventTarget: EventTarget;
+proc removeInternalEventListener(eventTarget: EventTarget;
     eventType: StaticAtom) =
   var prev: EventListener = nil
   for it in eventTarget.eventListeners:
@@ -850,7 +850,7 @@ proc removeInternalEventListener(ctx: JSContext; eventTarget: EventTarget;
 
 proc addInternalEventListener(ctx: JSContext; eventTarget: EventTarget;
     eventType: StaticAtom; callback: JSObjectNil): Opt[void] =
-  ctx.removeInternalEventListener(eventTarget, eventType)
+  eventTarget.removeInternalEventListener(eventType)
   ctx.addEventListener(eventTarget, eventType.view(), capture = false,
     once = false, internal = true, passive = obNone, callback,
     signal = AbortSignal(nil))
@@ -869,12 +869,11 @@ proc eventReflectSetImpl*(ctx: JSContext; this: EventTarget; val: JSValueConst;
     atom: StaticAtom): JSValue =
   if this == nil:
     return JS_EXCEPTION
-  if JS_IsFunction(ctx, val) or JS_IsNull(val):
-    if JS_IsNull(val):
-      ctx.removeInternalEventListener(this, atom)
-    else:
-      ?ctx.addInternalEventListener(this, atom,
-        cast[JSObjectNil](JS_VALUE_GET_PTR(val)))
+  if JS_IsNull(val):
+    this.removeInternalEventListener(atom)
+  elif JS_IsFunction(ctx, val):
+    ?ctx.addInternalEventListener(this, atom,
+      cast[JSObjectNil](JS_VALUE_GET_PTR(val)))
   return JS_UNDEFINED
 
 type
