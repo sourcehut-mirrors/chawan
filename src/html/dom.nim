@@ -659,7 +659,7 @@ proc newCSSStyleDeclaration(element: Element; value: Str; computed = false;
 proc isConnected*(node: Node): bool
 proc lastChildSlow(node: Node): Node
 proc nextDescendant(node, start: Node; skip = false): Node
-proc nextDescendantShadow(node, start: Node): Node
+proc nextDescendantShadow(node, start: Node; skip = false): Node
 proc parentElement*(node: Node): Element
 proc parentNodeHost(node: Node): Node
 proc previousSibling*(node: Node): Node
@@ -1794,8 +1794,8 @@ proc nextDescendant(node, start: Node; skip = false): Node =
   # done
   Node(nil)
 
-proc nextDescendantShadow(node, start: Node): Node =
-  if (let node = node as ParentNode; node != nil):
+proc nextDescendantShadow(node, start: Node; skip = false): Node =
+  if not skip and (let node = node as ParentNode; node != nil):
     if node.firstChildShadow != nil:
       return node.firstChildShadow
   # climb up until we find a non-last leaf (this might be node itself)
@@ -5626,7 +5626,7 @@ proc invalidate*(element: Element) =
     if desc != nil:
       skip = desc.computed == nil or efRestyle in desc.flags
       desc.flags.incl(efRestyle)
-    node = node.nextDescendant(element.asNode, skip)
+    node = node.nextDescendantShadow(element.asNode, skip)
 
 proc ensureStyle*(element: Element) =
   # note: it is not valid to call this on disconnected elements
