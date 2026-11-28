@@ -705,10 +705,8 @@ proc consumeStringToken(iq: openArray[char]; ending: char; n: var int):
       n = m
       return CSSToken(t: cttBadString)
     of '\\':
-      if m + 1 >= iq.len or iq[m + 1] == '\n':
-        discard
-      else:
-        inc m
+      inc m
+      if m < iq.len and iq[m] != '\n':
         s &= iq.consumeEscape(m)
         continue
     elif c == ending:
