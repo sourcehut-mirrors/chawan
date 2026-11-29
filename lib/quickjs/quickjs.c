@@ -34301,15 +34301,11 @@ static __exception int add_eval_variables(JSContext *ctx, JSFunctionDef *s)
     return 0;
 }
 
-static void set_closure_from_var(JSContext *ctx, JSClosureVar *cv,
-                                 JSBytecodeVarDef *vd, int var_idx)
+static int inherit_closure_var(JSContext *ctx, JSFunctionDef *fd,
+                               JSBytecodeVarDef *vd, int var_idx)
 {
-    cv->closure_type = JS_CLOSURE_LOCAL;
-    cv->is_const = vd->is_const;
-    cv->is_lexical = vd->is_lexical;
-    cv->var_kind = vd->var_kind;
-    cv->var_idx = var_idx;
-    cv->var_name = JS_DupAtom(ctx, vd->var_name);
+    return add_closure_var(ctx, fd, JS_CLOSURE_LOCAL, var_idx, vd->var_name,
+                           vd->is_const, vd->is_lexical, vd->var_kind);
 }
 
 /* for direct eval compilation: add references to the variables of the
@@ -34334,8 +34330,8 @@ static __exception int add_closure_variables(JSContext *ctx, JSFunctionDef *s,
     for (i = scope_idx; i >= 0;) {
         vd = &b->vardefs[b->arg_count + i];
         if (vd->has_scope) {
-            JSClosureVar *cv = &s->closure_var[s->closure_var_count++];
-            set_closure_from_var(ctx, cv, vd, i);
+            if (inherit_closure_var(ctx, s, vd, i) < 0)
+                return -1;
         }
         i = vd->scope_next;
     }
@@ -34356,8 +34352,8 @@ static __exception int add_closure_variables(JSContext *ctx, JSFunctionDef *s,
         for(i = 0; i < b->var_count; i++) {
             vd = &b->vardefs[b->arg_count + i];
             if (!vd->has_scope && vd->var_name != JS_ATOM__ret_) {
-                JSClosureVar *cv = &s->closure_var[s->closure_var_count++];
-                set_closure_from_var(ctx, cv, vd, i);
+                if (inherit_closure_var(ctx, s, vd, i) < 0)
+                    return -1;
             }
         }
     } else {
@@ -34365,14 +34361,13 @@ static __exception int add_closure_variables(JSContext *ctx, JSFunctionDef *s,
         for(i = 0; i < b->var_count; i++) {
             vd = &b->vardefs[b->arg_count + i];
             if (!vd->has_scope && is_var_in_arg_scope(vd->var_name, vd->var_kind)) {
-                JSClosureVar *cv = &s->closure_var[s->closure_var_count++];
-                set_closure_from_var(ctx, cv, vd, i);
+                if (inherit_closure_var(ctx, s, vd, i) < 0)
+                    return -1;
             }
         }
     }
     for(i = 0; i < b->closure_var_count; i++) {
         JSClosureVar *cv0 = &b->closure_var[i];
-        JSClosureVar *cv;
 
         switch(cv0->closure_type) {
         case JS_CLOSURE_LOCAL:
@@ -34388,13 +34383,9 @@ static __exception int add_closure_variables(JSContext *ctx, JSFunctionDef *s,
         default:
             abort();
         }
-        cv = &s->closure_var[s->closure_var_count++];
-        cv->closure_type = JS_CLOSURE_REF;
-        cv->is_const = cv0->is_const;
-        cv->is_lexical = cv0->is_lexical;
-        cv->var_kind = cv0->var_kind;
-        cv->var_idx = i;
-        cv->var_name = JS_DupAtom(ctx, cv0->var_name);
+        if (add_closure_var(ctx, s, JS_CLOSURE_REF, i, cv0->var_name,
+                            cv0->is_const, cv0->is_lexical, cv0->var_kind) < 0)
+            return -1;
     }
     return 0;
 }
