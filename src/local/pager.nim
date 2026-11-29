@@ -2565,7 +2565,9 @@ jsClassDef(Pager):
       loaderConfig.allowSchemes = loaderConfig.allowSchemes + {stHttp, stHttps}
     if bufferConfig.scripting != smFalse:
       loaderConfig.allowSchemes.incl(stXChaCookie)
-    if t.referrer != nil and bifRefererFrom in BufferInit(t.referrer).flags:
+    if t.referrer != nil and
+        (bifRefererFrom in BufferInit(t.referrer).flags or
+        request.httpMethod in {hmPost, hmPut, hmPatch, hmDelete}):
       let referrerHeader = BufferInit(t.referrer).url.getReferrer(request.url,
         BufferInit(t.referrer).loaderConfig.referrerPolicy)
       request.setReferrer(referrerHeader.asByteString)
