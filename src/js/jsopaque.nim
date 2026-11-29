@@ -168,6 +168,8 @@ iterator marks*(rtOpaque: JSRuntimeOpaque; classid: JSClassID):
 
 proc `=destroy`*(task: var JSTaskObj) =
   JS_FreeContext(task.ctx)
+  `=destroy`(task.env)
+  `=destroy`(task.next)
 
 # hooks for cowstr
 proc freeCString(p: cstring) {.exportc: "cha_$1".} =
