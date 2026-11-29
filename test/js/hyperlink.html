@@ -1,26 +1,57 @@
 <!doctype html>
 <title>Hyperlink test</title>
 <base id=base>
+<base id=base2>
 <a id=empty>empty</a>
 <a id=valid href='https://username:password@example.org/path?search#hash'>valid</a>
 <a id=invalid href='http://f:b'>invalid</a>
+<a id=relative href='/test'>relative</a>
 <div id=x>Fail</div>
 <script src=asserts.js></script>
 <script>
+{
+	/* empty */
+	assertEquals(empty.href, "");
+	assertEquals(empty.protocol, ":");
+	assertEquals(empty.search, "");
+	assertEquals(empty.hostname, "");
+	assertEquals(empty.hash, "");
+}
 const invalid = document.getElementById("invalid");
-assertEquals(empty.href, "");
-assertEquals(empty.protocol, ":");
-assertEquals(empty.search, "");
-assertEquals(empty.hostname, "");
-assertEquals(empty.hash, "");
-assertEquals(invalid.protocol, ":");
-assertEquals(invalid.href, "http://f:b");
-assertEquals(invalid.search, "");
-assertEquals(invalid.hostname, "");
-assertEquals(invalid.hash, "");
-base.href = "https://example.org"
-assertEquals(base.href, "https://example.org/");
-base.remove();
+{
+	/* invalid */
+	assertEquals(invalid.protocol, ":");
+	assertEquals(invalid.href, "http://f:b");
+	assertEquals(invalid.search, "");
+	assertEquals(invalid.hostname, "");
+	assertEquals(invalid.hash, "");
+}
+{
+	/* base */
+	base.href = "https://example.org"
+	assertEquals(base.href, "https://example.org/");
+	assertEquals(relative.href, "https://example.org/test");
+	base2.href = "https://example.com";
+	/* base is still the first */
+	assertEquals(relative.href, "https://example.org/test");
+	base.removeAttribute("href");
+	/* base has no href attribute so base2 comes into effect */
+	assertEquals(relative.href, "https://example.com/test");
+	base.href = "";
+	/* base has href attribute so it's used, but the result is invalid */
+	assertEquals(relative.protocol, "file:");
+	base.href = "https://example.org"
+	/* base2 moved before base, now base2 is used */
+	base.parentNode.moveBefore(base2, base);
+	assertEquals(relative.href, "https://example.com/test");
+	base2.remove();
+	/* base2 gone, base becomes first again */
+	assertEquals(relative.href, "https://example.org/test");
+	base.remove();
+	/* all your base are remove */
+	assertEquals(relative.protocol, "file:");
+	relative.remove();
+}
 const valid = document.getElementById("valid");
 const url = new URL("https://username:password@example.org/path?search#hash");
 assertEquals(valid.protocol, "https:");

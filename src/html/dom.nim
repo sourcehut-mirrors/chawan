@@ -3693,13 +3693,12 @@ proc baseURL*(document: Document): URL =
     for base in document.asParentNode.elementDescendants(ttBase):
       let u = base.asElement.findAttr(satHref)
       if u != uint32.high:
-        let href = base.asElement.attrs[u].value
-        if href != "":
-          let url = parseURL0(href, document.fallbackBaseURL, document.charset)
-          if url != nil and url.schemeType notin {stData, stJavascript}:
-            #TODO CSP
-            document.internalBaseURL = url
-          break
+        let href = base.attrs[u].value
+        let url = parseURL0(href, document.fallbackBaseURL, document.charset)
+        if url != nil and url.schemeType notin {stData, stJavascript}:
+          #TODO CSP
+          document.internalBaseURL = url
+        break
     if document.internalBaseURL == nil:
       document.internalBaseURL = document.fallbackBaseURL
   return document.internalBaseURL
@@ -5449,6 +5448,9 @@ proc reflectLocalAttr(element: Element; ctx: JSContext; name: StaticAtom;
     elif name == satRel:
       let anchor = element as HTMLAnchorElement
       anchor.asElement.reflectTokens(anchor.relList, satRel, value.asStr)
+  of ttBase:
+    if name == satHref:
+      element.asNode.document.internalBaseURL = URL(nil)
   of ttCanvas:
     if element.scriptingEnabled and name in {satWidth, satHeight}:
       let w = element.attrul(satWidth).get(300)
@@ -5698,6 +5700,8 @@ proc removingSteps(element: Element; oldRootNode: RootNode) =
   element.computed = nil
   if (let element = element as SheetElement; element != nil):
     element.removeSheet(oldRootNode)
+  elif element.tagType == ttBase:
+    element.asNode.document.internalBaseURL = URL(nil)
   else:
     element.removingStepsForm()
 
@@ -5709,6 +5713,8 @@ proc movingSteps(element: Element; isSubtreeRoot: bool;
   if (let element = element as SheetElement; element != nil):
     element.removeSheet(element.asNode.rootNode as RootNode)
     element.insertSheet()
+  elif element.tagType == ttBase:
+    element.asNode.document.internalBaseURL = URL(nil)
   else:
     movingStepsForm(element)
 
