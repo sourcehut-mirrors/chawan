@@ -280,9 +280,7 @@ proc addHeader(op: HTTPHandle) =
   while j > 0 and name[j] in HTTPWhitespace:
     dec j
   if i > 0 and name[0] notin HTTPWhitespace:
-    var valueIdx = i + 1
-    while valueIdx < name.len and name[valueIdx] in HTTPWhitespace:
-      inc valueIdx
+    let valueIdx = name.toOpenArray().skipHTTPBlanks(i + 1)
     let value = name.substr(valueIdx)
     name.setLen(j + 1)
     if '\r' notin name.toOpenArray() and '\r' notin value:

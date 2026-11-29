@@ -373,6 +373,12 @@ proc skipBlanks*(buf: openArray[char]; at: int): int =
     inc at
   at
 
+proc skipHTTPBlanks*(buf: openArray[char]; at: int): int =
+  var at = at
+  while at < buf.len and buf[at] in HTTPWhitespace:
+    inc at
+  at
+
 when NimMajor < 2:
   proc substr*(s: openArray[char]): string =
     var res = newStringOfCap(s.len)

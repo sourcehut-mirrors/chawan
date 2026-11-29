@@ -101,7 +101,6 @@ type
 
   HeaderParser = ref object
     state: HandleParserState
-    crSeen: bool
     status: uint16
     lineBuffer: Growbuf
     headers: seq[HTTPHeader]
@@ -609,19 +608,19 @@ proc addFd(ctx: var LoaderContext; handle: InputHandle) =
 type ControlResult = enum
   crDone, crContinue, crError
 
-proc handleFirstLine(ctx: var LoaderContext; handle: InputHandle; line: Str):
-    ControlResult =
+proc handleFirstLine(ctx: var LoaderContext; handle: InputHandle;
+    line: Growbuf): ControlResult =
   if line.startsWithIgnoreCase("HTTP/1.0") or
       line.startsWithIgnoreCase("HTTP/1.1"):
     let codes = line.until(' ', "HTTP/1.0 ".len)
-    let code = parseUInt16(codes.toOpenArray())
-    if codes.len > 3 or code.isErr:
+    let code = parseUInt16(codes.toOpenArray()).get(1000)
+    if code > 999:
       ctx.rejectHandle(handle, ceCGIMalformedHeader)
       return crError
     case ctx.sendResult(handle, 0) # Success
     of pbrDone: discard
     of pbrUnregister: return crError
-    handle.parser.status = code.get
+    handle.parser.status = code
     return crDone
   let k = line.until(':')
   if k.len == line.len:
@@ -630,14 +629,14 @@ proc handleFirstLine(ctx: var LoaderContext; handle: InputHandle; line: Str):
     return crError
   let v = line.substr(k.len + 1).strip()
   if k.equalsIgnoreCase("Status"):
-    case ctx.sendResult(handle, 0) # success
-    of pbrDone: discard
-    of pbrUnregister: return crError
     let code = parseUInt16(v.toOpenArray())
     if v.len > 3 or code.isErr:
       ctx.rejectHandle(handle, ceCGIMalformedHeader)
       return crError
     handle.parser.status = code.get
+    case ctx.sendResult(handle, 0) # success
+    of pbrDone: discard
+    of pbrUnregister: return crError
     return crContinue
   if k.equalsIgnoreCase("Cha-Control"):
     if v.startsWithIgnoreCase("Connected"):
@@ -677,68 +676,79 @@ proc handleFirstLine(ctx: var LoaderContext; handle: InputHandle; line: Str):
   handle.parser.headers.add((k.asByteString, v.asByteString))
   return crDone
 
-proc handleControlLine(handle: InputHandle; line: Str): ControlResult =
-  let k = line.until(':')
-  if k.len == line.len:
+proc handleControlLine(parser: HeaderParser): ControlResult =
+  let k = parser.lineBuffer.until(':')
+  if k.len == parser.lineBuffer.len:
     # invalid
     return crError
-  let v = line.substr(k.len + 1).strip()
+  let valueIdx = parser.lineBuffer.toOpenArray().skipHTTPBlanks(k.len + 1)
+  let v = parser.lineBuffer.substr(valueIdx)
   if k.equalsIgnoreCase("Status"):
-    let code = parseUInt16(v.toOpenArray())
-    if v.len > 3 or code.isErr:
+    let code = parseUInt16(v.toOpenArray()).get(1000)
+    if code > 999:
       return crError
-    handle.parser.status = parseUInt16(v.toOpenArray()).get(0)
+    parser.status = code
     return crContinue
   if k.equalsIgnoreCase("Cha-Control"):
     if v.startsWithIgnoreCase("ControlDone"):
       return crDone
     return crError
-  handle.parser.headers.add((k.asByteString, v.asByteString))
+  parser.headers.add((k.asByteString, v.asByteString))
   return crDone
 
-proc handleLine(handle: InputHandle; line: Str) =
-  let k = line.until(':')
-  if k.len < line.len:
-    let v = line.substr(k.len + 1).strip()
-    handle.parser.headers.add((k.asByteString, v.asByteString))
+proc handleLine(parser: HeaderParser) =
+  let k = parser.lineBuffer.until(':')
+  if k.len < parser.lineBuffer.len:
+    let j = parser.lineBuffer.toOpenArray().skipHTTPBlanks(k.len + 1)
+    let v = parser.lineBuffer.substr(j)
+    parser.headers.add((k.asByteString, v.asByteString))
 
 proc parseHeaders0(ctx: var LoaderContext; handle: InputHandle;
     data: openArray[char]): int =
   let parser = handle.parser
-  for i, c in data:
-    if parser.crSeen and c != '\n':
+  var i = 0
+  while i < data.len:
+    let j = data.find('\n', i)
+    if j < 0:
+      parser.lineBuffer &= data
+      return data.len
+    parser.lineBuffer &= data.toOpenArray(i, j - 1)
+    var k = parser.lineBuffer.high
+    while k >= 0 and parser.lineBuffer[k] in HTTPWhitespace:
+      dec k
+    if k < 0: # empty line
+      if parser.state == hpsBeforeLines:
+        # body comes immediately, so we haven't had a chance to send result
+        # yet.
+        case ctx.sendResult(handle, 0)
+        of pbrDone: discard
+        of pbrUnregister:
+          handle.parser = nil
+          return -1
+      parser.headers.sort()
+      let res = ctx.sendStatus(handle, parser.status, parser.headers)
       handle.parser = nil
-      return -1
-    parser.crSeen = false
-    if c == '\r':
-      parser.crSeen = true
-    elif c == '\n':
-      let buf = move(parser.lineBuffer).toStr()
-      if buf == "":
-        if parser.state == hpsBeforeLines:
-          # body comes immediately, so we haven't had a chance to send result
-          # yet.
-          case ctx.sendResult(handle, 0)
-          of pbrDone: discard
-          of pbrUnregister:
-            handle.parser = nil
-            return -1
-        parser.headers.sort()
-        let res = ctx.sendStatus(handle, parser.status, parser.headers)
+      return case res
+      of pbrDone: j + 1 # +1 to skip \n
+      of pbrUnregister: -1
+    elif parser.lineBuffer[0] in HTTPWhitespace:
+      # invalid
+      if parser.state == hpsBeforeLines:
+        ctx.rejectHandle(handle, ceCGIMalformedHeader)
         handle.parser = nil
-        return case res
-        of pbrDone: i + 1 # +1 to skip \n
-        of pbrUnregister: -1
+        return -1
+    else:
+      parser.lineBuffer.setLen(k + 1)
       case parser.state
       of hpsBeforeLines:
-        case ctx.handleFirstLine(handle, buf)
+        case ctx.handleFirstLine(handle, parser.lineBuffer)
         of crDone: parser.state = hpsControlDone
         of crContinue: parser.state = hpsAfterFirstLine
         of crError:
           handle.parser = nil
           return -1
       of hpsAfterFirstLine:
-        case handle.handleControlLine(buf)
+        case parser.handleControlLine()
         of crDone: parser.state = hpsControlDone
         of crContinue: discard
         of crError:
@@ -747,9 +757,9 @@ proc parseHeaders0(ctx: var LoaderContext; handle: InputHandle;
           handle.parser = nil
           return -1
       of hpsControlDone:
-        handle.handleLine(buf)
-    else:
-      parser.lineBuffer &= c
+        parser.handleLine()
+      parser.lineBuffer.setLen(0)
+    i = j + 1
   return data.len
 
 proc parseHeaders(ctx: var LoaderContext; handle: InputHandle;
@@ -772,7 +782,7 @@ proc finishParse(ctx: var LoaderContext; handle: InputHandle) =
           chaAssert n == 0 or errno != EBADF
           break
         let pn = ctx.parseHeaders0(handle, buffer.toOpenArray(0, n - 1))
-        if pn == -1:
+        if pn < 0:
           break
         off += int64(pn)
         if pn < n:
