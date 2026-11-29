@@ -101,39 +101,6 @@ proc findFirstX(line: var FlexibleLine; x: int; outi: var int): int =
   outi = i
   return cx
 
-proc setTextStr(line: var FlexibleLine; s: openArray[char];
-    i, j, x, cx, nx, targetX: int) =
-  var i = i
-  let padlen = i + x - cx
-  var widthError = max(nx - targetX, 0)
-  let targeti = padlen + s.len
-  let remainingLen = line.str.len - j
-  let nj = targeti + widthError
-  let nlen = nj + remainingLen
-  if remainingLen > 0:
-    # we are overprinting *some* text, but the rest remains and must be
-    # moved to the right place.
-    # if the new offset is smaller, this must happen before the resize so
-    # the data isn't destroyed.  otherwise it must happen afterwards so we
-    # have enough space.
-    if nj < j:
-      moveMem(addr line.str[nj], unsafeAddr line.str[j], remainingLen)
-    line.str.setLen(nlen)
-    if nj > j:
-      moveMem(addr line.str[nj], unsafeAddr line.str[j], remainingLen)
-  else:
-    line.str.setLen(nlen)
-  if i < padlen: # place before new string
-    chaMemset(line.str.toOpenArray(i, padlen - 1), ' ')
-    i = padlen
-  chaArrayCopy(line.str.toOpenArray(i, i + s.len - 1), s)
-  i = targeti
-  while widthError > 0:
-    # we ate half of a double width char; pad it out with spaces.
-    line.str[i] = ' '
-    dec widthError
-    inc i
-
 proc setTextFormat(line: var FlexibleLine; x, cx, targetX, nx: int;
     hadStr: bool; format: Format; node: Element) =
   var fi = line.findFormatN(cx) - 1 # Skip unchanged formats before new string
@@ -232,7 +199,7 @@ proc setTextFormat(line: var FlexibleLine; x, cx, targetX, nx: int;
   chaAssert line.formats[fi].pos <= targetX
   # That's it!
 
-proc setText0(line: var FlexibleLine; s: openArray[char]; x, targetX: int;
+proc setTextStr(line: var FlexibleLine; s: openArray[char]; x, targetX: int;
     ocx, onx: var int; hadStr: var bool) =
   var i = 0
   let cx = line.findFirstX(x, i) # first x of new string (before padding)
@@ -244,16 +211,30 @@ proc setText0(line: var FlexibleLine; s: openArray[char]; x, targetX: int;
   ocx = cx
   onx = nx
   hadStr = j < line.str.len
-  line.setTextStr(s, i, j, x, cx, nx, targetX)
-
-proc setText1(line: var FlexibleLine; s: openArray[char]; x, targetX: int;
-    format: Format; node: Element) =
-  chaAssert x >= 0 and s.len != 0
-  var cx: int
-  var nx: int
-  var hadStr: bool
-  line.setText0(s, x, targetX, cx, nx, hadStr)
-  line.setTextFormat(x, cx, targetX, nx, hadStr, format, node)
+  let padlen = i + x - cx
+  let widthError = max(nx - targetX, 0)
+  let targeti = padlen + s.len
+  let remainingLen = line.str.len - j
+  let nj = targeti + widthError
+  let nlen = nj + remainingLen
+  if remainingLen > 0:
+    # we are overprinting *some* text, but the rest remains and must be
+    # moved to the right place.
+    # if the new offset is smaller, this must happen before the resize so
+    # the data isn't destroyed.  otherwise it must happen afterwards so we
+    # have enough space.
+    if nj < j:
+      moveMem(addr line.str[nj], unsafeAddr line.str[j], remainingLen)
+    line.str.setLen(nlen)
+    if nj > j:
+      moveMem(addr line.str[nj], unsafeAddr line.str[j], remainingLen)
+  else:
+    line.str.setLen(nlen)
+  # padding before new string
+  chaMemset(line.str.toOpenArray(i, padlen - 1), ' ')
+  chaArrayCopy(line.str.toOpenArray(padlen, targeti - 1), s)
+  # if we ate half of a double width char, pad it out with spaces
+  chaMemset(line.str.toOpenArray(targeti, targeti + widthError - 1), ' ')
 
 proc setText(grid: var FlexibleGrid; state: var RenderState;
     s: openArray[char]; offset: Offset; format: Format; node: Element;
@@ -283,7 +264,12 @@ proc setText(grid: var FlexibleGrid; state: var RenderState;
     # make sure we have line y
     if grid.len < y + 1:
       grid.setLen(y + 1)
-    grid[y].setText1(s.toOpenArray(i, j - 1), x, targetX, format, node)
+    chaAssert x >= 0
+    var cx: int
+    var nx: int
+    var hadStr: bool
+    grid[y].setTextStr(s.toOpenArray(i, j - 1), x, targetX, cx, nx, hadStr)
+    grid[y].setTextFormat(x, cx, targetX, nx, hadStr, format, node)
 
 proc clip(clipBox: ClipBox; state: RenderState; start, send: Offset):
     tuple[start, send: Offset] =
@@ -332,7 +318,7 @@ proc paintBackground(grid: var FlexibleGrid; state: var RenderState;
       if state.spaces.len < w:
         state.spaces.setLenFill(w, ' ')
       var nx: int
-      line.setText0(state.spaces.toOpenArray(0, w - 1), startx, endx,
+      line.setTextStr(state.spaces.toOpenArray(0, w - 1), startx, endx,
         cx, nx, hadStr)
     # Process formatting around startx
     var sfi = line.findFormatN(startx) - 1
@@ -627,16 +613,12 @@ proc renderBlock(grid: var FlexibleGrid; state: var RenderState;
         else:
           grid.renderBlock(state, BlockBox(child), offset)
 
-# This function exists to support another insane CSS construct: negative
-# z-index.
-# The issue here is that their position depends on their parent, but the
-# parent box is very often not positioned yet.  So we brute-force our
-# way out of the problem by resolving the parent box's position here.
-# The algorithm itself is mildly confusing because we must skip
-# InlineBox offsets in the process - this means that there may be inline
-# boxes after this pass with an unresolved position which contain block
-# boxes with a resolved position.
 proc resolveBlockOffset(box: CSSBox; state: RenderState): Offset =
+  # For elements with a negative z-index, their absolute position depends
+  # on the parent box's position, but if the parent has a non-negative
+  # z-index then it has not been positioned yet.
+  # We brute-force our way out of the problem by resolving the parent box's
+  # position here.
   var dims: set[DimensionType] = {}
   let absolute = box.positioned and box.computed{"position"} == PositionAbsolute
   let absoluteOrFixed = box.positioned and
