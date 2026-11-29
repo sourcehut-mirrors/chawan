@@ -185,26 +185,34 @@ cookie = false
 referer-from = false
 : **boolean**
 
-: Enable/disable the "Referer" header.
+: Enable/disable the "Referer" header for navigation.  Note that it is
+  still sent for resources (images or CSS) that are hosted on the
+  same origin (domain, roughly) as the page itself, as well as for POST
+  requests to the same origin.
 
-  Defaults to false.  For privacy reasons, users are encouraged to
-  leave this option disabled, only enabling it for specific sites in
-  `[[siteconf]]`.
+  For privacy reasons, users are encouraged to leave this option disabled,
+  only enabling it for specific sites in `[[siteconf]]`.
 
 autofocus = false
 : **boolean**
 
 : When set to true, elements with an "autofocus" attribute are focused on
-  automatically after the buffer is loaded.
+  automatically after the buffer is loaded.  Note that "focus" means
+  specifically opening the line editor for input tags; even if this
+  setting is false, the cursor is still moved to the element.
 
   If scripting is enabled, this also allows scripts to focus on elements.
 
 meta-refresh = "ask"
 : **"never"** / **"always"** / **"ask"**
 
-: Whether or not `http-equiv=refresh` meta tags should be respected.
+: Whether or not `http-equiv=refresh` meta tags (which introduce
+  redirection/automatic refresh *after* page load) should be respected.
   "never" completely disables them, "always" automatically accepts all of
   them, "ask" brings up a pop-up menu.
+
+  When `scripting` is set to true or "app", this also controls cases where
+  e.g. a website sets `window.location` after a `setTimeout`.
 
 history = true
 : **boolean**

@@ -374,9 +374,6 @@ type Foo = ref object
 echo sizeof(Foo()[]) # 24
 ```
 
-(Ideally the padding should be at the end, because then an object
-embedding another can place other fields in it.)
-
 With this we won 8 bytes per object.  Now, say we add a couple more flags:
 
 ```nim

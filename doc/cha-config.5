@@ -165,8 +165,10 @@ for specific sites.
 referer\-from = false
 \f[B]boolean\f[R]
 .RS
-Enable/disable the \(lqReferer\(rq header.
-Defaults to false.
+Enable/disable the \(lqReferer\(rq header for navigation.
+Note that it is still sent for resources (images or CSS) that are hosted
+on the same origin (domain, roughly) as the page itself, as well as for
+POST requests to the same origin.
 For privacy reasons, users are encouraged to leave this option disabled,
 only enabling it for specific sites in \f[CR][[siteconf]]\f[R].
 .RE
@@ -176,6 +178,9 @@ autofocus = false
 .RS
 When set to true, elements with an \(lqautofocus\(rq attribute are
 focused on automatically after the buffer is loaded.
+Note that \(lqfocus\(rq means specifically opening the line editor for
+input tags; even if this setting is false, the cursor is still moved to
+the element.
 If scripting is enabled, this also allows scripts to focus on elements.
 .RE
 .TP
@@ -183,10 +188,14 @@ meta\-refresh = \(lqask\(rq
 \f[B]\(lqnever\(rq\f[R] / \f[B]\(lqalways\(rq\f[R] /
 \f[B]\(lqask\(rq\f[R]
 .RS
-Whether or not \f[CR]http\-equiv=refresh\f[R] meta tags should be
+Whether or not \f[CR]http\-equiv=refresh\f[R] meta tags (which introduce
+redirection/automatic refresh \f[I]after\f[R] page load) should be
 respected.
 \(lqnever\(rq completely disables them, \(lqalways\(rq automatically
 accepts all of them, \(lqask\(rq brings up a pop\-up menu.
+When \f[CR]scripting\f[R] is set to true or \(lqapp\(rq, this also
+controls cases where e.g.\ a website sets \f[CR]window.location\f[R]
+after a \f[CR]setTimeout\f[R].
 .RE
 .TP
 history = true
