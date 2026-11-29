@@ -4,6 +4,8 @@
 
 import std/algorithm
 
+import encoding/charset
+import encoding/encoder
 import io/packetreader
 import io/packetwriter
 import js/constcharp
@@ -102,8 +104,8 @@ type
     s*: Str
 
 # Forward declarations
-proc parseURL0*(input: openArray[char]; base = URL(nil)): URL
-proc parseURL0*(input: Str; base = URL(nil)): URL
+proc parseURL0*(input: openArray[char]; base = URL(nil); charset = csUtf8): URL
+proc parseURL0*(input: Str; base = URL(nil); charset = csUtf8): URL
 proc host*(url: URL): Str
 proc toStr*(url: URL): Str
 proc toStr*(params: URLSearchParams): Str
@@ -1097,22 +1099,38 @@ proc parsePath(input: openArray[char]; n: var int; url: URL; override: bool):
   url.pathname = pathname.toStr()
   nextState
 
-proc parseQuery(input: openArray[char]; n: var int; url: URL; override: bool):
-    URLState =
-  #TODO encoding
+proc parseQuery(input: openArray[char]; n: var int; url: URL; override: bool;
+    charset: Charset): URLState =
   var buf = initGrowbuf('?')
-  var i = n
-  while i < input.len:
-    let c = input[i]
-    if not override and c == '#':
-      break
-    if c notin SpecialQueryPercentEncodeSet or not url.isSpecial and c == '\'':
-      buf &= c
-    else:
-      buf &= '%'
-      buf.addHex(c)
-    i = input.skipURLBlanks(i + 1)
-  n = i
+  if url.schemeType notin {stFtp, stHttp, stHttps, stFile} or
+      charset in {csUtf8, csUtf16le, csUtf16be, csReplacement, csUnknown}:
+    # UTF-8
+    var i = n
+    while i < input.len:
+      let c = input[i]
+      if not override and c == '#':
+        break
+      if c notin SpecialQueryPercentEncodeSet or not url.isSpecial and c == '\'':
+        buf &= c
+      else:
+        buf &= '%'
+        buf.addHex(c)
+      i = input.skipURLBlanks(i + 1)
+    n = i
+  else:
+    # we have to respect the spec's ordering here to avoid misinterpreting
+    # trailing bytes
+    let j = input.findOrLen('#', n)
+    let tmp = initStr(input.toOpenArray(n, j - 1))
+      .deleteChars(URLWhitespace)
+      .encodeAll(charset)
+    for c in tmp:
+      if c notin SpecialQueryPercentEncodeSet:
+        buf &= c
+      else:
+        buf &= '%'
+        buf.addHex(c)
+    n = j
   url.search = buf.toStr()
   if n < input.len:
     n = input.skipURLBlanks(n + 1)
@@ -1120,7 +1138,7 @@ proc parseQuery(input: openArray[char]; n: var int; url: URL; override: bool):
   return usDone
 
 proc parseURLImpl(input: openArray[char]; base, url: URL;
-    state: URLState; override: bool): URLState =
+    state: URLState; override: bool; charset: Charset): URLState =
   var n = input.skipURLBlanks(0)
   var state = state
   if state == usSchemeStart:
@@ -1138,7 +1156,7 @@ proc parseURLImpl(input: openArray[char]; base, url: URL;
   if state == usPath:
     state = input.parsePath(n, url, override)
   if state == usQuery:
-    state = input.parseQuery(n, url, override)
+    state = input.parseQuery(n, url, override, charset)
   if state == usFragment:
     var hash = initGrowbuf("#")
     while n < input.len:
@@ -1152,8 +1170,7 @@ proc parseURLImpl(input: openArray[char]; base, url: URL;
     url.hash = hash.toStr()
   return state
 
-#TODO encoding
-proc parseURL0*(input: openArray[char]; base = URL(nil)): URL =
+proc parseURL0*(input: openArray[char]; base = URL(nil); charset = csUtf8): URL =
   let url = jsNew URLObj(port: -1)
   if url != nil:
     const NoStrip = AllChars - C0Controls - {' '}
@@ -1163,19 +1180,19 @@ proc parseURL0*(input: openArray[char]; base = URL(nil)): URL =
       starti = 0
       endi = -1
     if input.toOpenArray(starti, endi).parseURLImpl(base, url, usSchemeStart,
-        override = false) == usFail:
+        override = false, charset) == usFail:
       return URL(nil)
+    if url.schemeType == stBlob:
+      #TODO blob urls
+      discard
   return url
 
-proc parseURL0*(input: Str; base = URL(nil)): URL =
-  let url = parseURL0(input.toOpenArray(), base)
-  if url != nil and url.schemeType == stBlob:
-    #TODO blob urls
-    discard
-  url
+proc parseURL0*(input: Str; base = URL(nil); charset = csUtf8): URL =
+  parseURL0(input.toOpenArray(), base, charset)
 
 proc parseURL1(input: openArray[char]; url: URL; state: URLState) =
-  discard input.parseURLImpl(base = URL(nil), url, state, override = true)
+  discard input.parseURLImpl(base = URL(nil), url, state, override = true,
+    csUtf8)
 
 proc parseJSURL*(ctx: JSContext; s: Str; base = URL(nil)):
     Opt[URL] =
@@ -1229,18 +1246,26 @@ proc parseFromURLEncoded(input: openArray[char]): seq[(Str, Str)] =
     res.add((percentDecode(name.toStr()), percentDecode(value.toStr())))
   move(res)
 
+proc addFormKVPair(buf: var Growbuf; name, value: Str; spaceAsPlus: bool) =
+  buf.addPercentEncode(name, ApplicationXWWWFormUrlEncodedSet, spaceAsPlus)
+  buf &= '='
+  buf.addPercentEncode(value, ApplicationXWWWFormUrlEncodedSet, spaceAsPlus)
+
 # https://url.spec.whatwg.org/#urlencoded-serializing
-proc serializeFormURLEncoded*(kvs: seq[(Str, Str)]; spaceAsPlus = true;
-    questionMark = false): Str =
+proc serializeFormURLEncoded*(kvs: seq[(Str, Str)]; charset = csUtf8;
+    spaceAsPlus = true; questionMark = false): Str =
   var buf = initGrowbuf()
   if questionMark and kvs.len > 0:
     buf &= '?'
   for (name, value) in kvs:
     if buf.len > 0:
       buf &= '&'
-    buf.addPercentEncode(name, ApplicationXWWWFormUrlEncodedSet, spaceAsPlus)
-    buf &= '='
-    buf.addPercentEncode(value, ApplicationXWWWFormUrlEncodedSet, spaceAsPlus)
+    if charset != csUtf8:
+      let name = name.encodeAll(charset)
+      let value = value.encodeAll(charset)
+      buf.addFormKVPair(name, value, spaceAsPlus)
+    else:
+      buf.addFormKVPair(name, value, spaceAsPlus)
   buf.toStr()
 
 proc findSearchParam(url: URL; name: openArray[char]): int =

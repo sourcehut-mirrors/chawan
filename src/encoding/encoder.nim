@@ -66,4 +66,7 @@ proc encodeAll*(iq: openArray[uint8]; charset: Charset): Str =
 proc encodeAll*(iq: openArray[char]; charset: Charset): Str =
   return iq.toOpenArrayByte(0, iq.high).encodeAll(charset)
 
+proc encodeAll*(s: Str; charset: Charset): Str =
+  s.toOpenArray().encodeAll(charset)
+
 {.pop.}

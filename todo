@@ -1,6 +1,5 @@
 charsets:
 - set up some fuzzer
-- use appropriate charsets in forms, urls, etc.
 display:
 - dark mode (basically max Y)
 config:

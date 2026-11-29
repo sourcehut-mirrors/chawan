@@ -17,6 +17,7 @@ import css/render
 import encoding/charset
 import encoding/decoder
 import encoding/decodercore
+import encoding/encoder
 import html/catom
 import html/chadombuilder
 import html/dom
@@ -952,7 +953,7 @@ proc pickCharset(form: HTMLFormElement): Charset =
   return form.asNode.document.charset.getOutputEncoding()
 
 # https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart/form-data-encoding-algorithm
-proc makeCRLF(s: openArray[char]): Str =
+proc makeCRLF(s: Str): Str =
   var buf = initGrowbufOfCap(s.len)
   var i = 0
   let L = s.len - 1
@@ -987,7 +988,7 @@ proc toNameValuePairs(list: seq[FormDataEntry]): seq[tuple[name, value: Str]] =
 # entryList is consumed
 proc makeFormRequest(bc: BufferContext; parsedAction: URL;
     httpMethod: HttpMethod; entryList: var seq[FormDataEntry];
-    enctype: FormEncodingType): Request =
+    enctype: FormEncodingType; charset: Charset): Request =
   chaAssert httpMethod in {hmGet, hmPost}
   case parsedAction.schemeType
   of stFtp, stJavascript:
@@ -996,8 +997,7 @@ proc makeFormRequest(bc: BufferContext; parsedAction: URL;
     if httpMethod == hmGet:
       # mutate action URL
       let kvlist = entryList.toNameValuePairs()
-      #TODO with charset
-      parsedAction.setSearch(serializeFormURLEncoded(kvlist,
+      parsedAction.setSearch(serializeFormURLEncoded(kvlist, charset,
         questionMark = true))
       return newRequest(parsedAction, httpMethod)
     return newRequest(parsedAction) # get action URL
@@ -1005,8 +1005,7 @@ proc makeFormRequest(bc: BufferContext; parsedAction: URL;
     if httpMethod == hmGet:
       # mailWithHeaders
       let kvlist = entryList.toNameValuePairs()
-      #TODO with charset
-      parsedAction.setSearch(serializeFormURLEncoded(kvlist,
+      parsedAction.setSearch(serializeFormURLEncoded(kvlist, charset,
         spaceAsPlus = false, questionMark = true))
       return newRequest(parsedAction, httpMethod)
     # mail as body
@@ -1014,8 +1013,7 @@ proc makeFormRequest(bc: BufferContext; parsedAction: URL;
     let body = if enctype == fetTextPlain:
       percentEncode(serializePlainTextFormData(kvlist), PathPercentEncodeSet)
     else:
-      #TODO with charset
-      serializeFormURLEncoded(kvlist)
+      serializeFormURLEncoded(kvlist, charset)
     var search = initGrowbufSink(move(parsedAction.search))
     if search == "":
       search &= '?'
@@ -1029,31 +1027,35 @@ proc makeFormRequest(bc: BufferContext; parsedAction: URL;
     if httpMethod == hmGet:
       # mutate action URL
       let kvlist = entryList.toNameValuePairs()
-      #TODO with charset
-      let search = serializeFormURLEncoded(kvlist, questionMark = true)
+      let search = serializeFormURLEncoded(kvlist, charset,
+        questionMark = true)
       parsedAction.setSearch(search)
       return newRequest(parsedAction, httpMethod)
     # submit as entity body
     var contentType = enctype.toStr()
     let body = case enctype
     of fetUrlencoded:
-      #TODO with charset
       let kvlist = entryList.toNameValuePairs()
-      RequestBody(t: rbtString, s: serializeFormURLEncoded(kvlist))
+      RequestBody(t: rbtString, s: serializeFormURLEncoded(kvlist, charset))
     of fetMultipart:
-      #TODO with charset
       let formData = newFormData0(bc.window.urandom)
       if formData == nil:
         return Request(nil)
       formData.entries = move(entryList)
       for entry in formData.entries.mitems:
-        entry.name = makeCRLF(entry.name.toOpenArray())
+        if charset != csUtf8:
+          entry.name = entry.name.encodeAll(charset)
+          if entry.isstr:
+            entry.svalue = entry.svalue.encodeAll(charset)
+        entry.name = makeCRLF(entry.name)
       contentType = formData.getContentType()
       RequestBody(t: rbtMultipart, multipart: formData)
     of fetTextPlain:
-      #TODO with charset
       let kvlist = entryList.toNameValuePairs()
-      RequestBody(t: rbtString, s: serializePlainTextFormData(kvlist))
+      var text = serializePlainTextFormData(kvlist)
+      if charset != csUtf8:
+        text = text.encodeAll(charset)
+      RequestBody(t: rbtString, s: text)
     let headers = newHeaders(hgRequest, @{
       byteStr("Content-Type"): contentType.asByteString
     })
@@ -1109,15 +1111,13 @@ proc submitForm(bc: BufferContext; form: HTMLFormElement;
       if canceled:
         return Request(nil)
   let charset = form.pickCharset()
-  discard charset #TODO pass to constructEntryList
-  var entryList = form.constructEntryList(submitter)
+  var entryList = form.constructEntryList(submitter, charset)
   let subAction = submitter.asElement.getFormAction()
   let document = form.asNode.document
   let action = if subAction != "":
     subAction
   else:
     document.url.toStr()
-  #TODO encoding-parse
   let parsedAction = document.parseURL0(action)
   if parsedAction == nil:
     return Request(nil)
@@ -1132,7 +1132,8 @@ proc submitForm(bc: BufferContext; form: HTMLFormElement;
   #else:
   #  submitter.target()
   #let noopener = true #TODO
-  return bc.makeFormRequest(parsedAction, httpMethod, entryList, enctype)
+  return bc.makeFormRequest(parsedAction, httpMethod, entryList, enctype,
+    charset)
 
 # like submitForm, but also executes JS; use it on click only
 proc submitFormClick(bc: BufferContext; form: HTMLFormElement;

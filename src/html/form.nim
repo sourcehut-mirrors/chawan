@@ -3,6 +3,7 @@
 {.push raises: [].}
 
 import config/history
+import encoding/charset
 import html/catom
 import html/dom
 import html/domexception
@@ -649,8 +650,8 @@ proc resetForm*(form: HTMLFormElement; ctx: JSContext) =
 # https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-form-data-set
 # Warning: we skip the first "constructing entry list" check; the caller must
 # do it.
-proc constructEntryList*(form: HTMLFormElement; submitter = HTMLElement(nil);
-    encoding = str("UTF-8")): seq[FormDataEntry] =
+proc constructEntryList*(form: HTMLFormElement; submitter: HTMLElement;
+    charset = csUtf8): seq[FormDataEntry] =
   chaAssert not form.constructingEntryList
   form.constructingEntryList = true
   var entrylist: seq[FormDataEntry] = @[]
@@ -697,7 +698,7 @@ proc constructEntryList*(form: HTMLFormElement; submitter = HTMLElement(nil);
           ))
       of itHidden:
         if name.equalsIgnoreCase("_charset_"):
-          entrylist.add((name, encoding))
+          entrylist.add((name, charset.toStr()))
         else:
           entrylist.add((name, field.value))
       else:

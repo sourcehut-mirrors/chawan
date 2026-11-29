@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<meta charset=sjis>
+<title>URL encoded with legacy charset</title>
+<a id=y href="?あいうえお"></a>
+<div id=x>Fail</div>
+<script src=asserts.js></script>
+<script>
+assertEquals(document.charset, "Shift_JIS");
+assertEquals(y.search, "?%82%A0%82%A2%82%A4%82%A6%82%A8");
+document.getElementById("x").textContent = "Success";
+</script>

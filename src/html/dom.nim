@@ -3695,7 +3695,7 @@ proc baseURL*(document: Document): URL =
       if u != uint32.high:
         let href = base.asElement.attrs[u].value
         if href != "":
-          let url = parseURL0(href, document.fallbackBaseURL) #TODO encoding
+          let url = parseURL0(href, document.fallbackBaseURL, document.charset)
           if url != nil and url.schemeType notin {stData, stJavascript}:
             #TODO CSP
             document.internalBaseURL = url
@@ -3705,8 +3705,7 @@ proc baseURL*(document: Document): URL =
   return document.internalBaseURL
 
 proc parseURL0*(document: Document; s: Str): URL =
-  #TODO encodings
-  return parseURL0(s, document.baseURL)
+  return parseURL0(s, document.baseURL, document.charset)
 
 proc invalidateCollections*(document: Document) =
   for collection in document.liveCollections:
