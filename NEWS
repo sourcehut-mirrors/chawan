@@ -2,8 +2,8 @@ unreleased
 
 * support ParentNode#moveBefore, Element#innerText, Element#outerText,
   Document/Element#getElementsByTagNameNS, URLSearchParams#sort/#size,
-  crypto.randomUUID, Iterator#chunks/#windows/#includes,
-  Iterator.zip/zipKeyed
+  crypto.randomUUID, Iterator#chunks/#windows/#includes, Iterator.zip/zipKeyed,
+  Document#bgColor/#fgColor/#linkColor/#vlinkColor/#alinkColor
 * support details element
 * support :first-of-type, :last-of-type, :scope selectors
 * support SVG use, path/g/symbol inside defs (from Dillo)

@@ -385,6 +385,7 @@ type Foo = ref object
   hover: bool # 1 byte
   focus: bool # 1 byte
   readonly: bool # 1 byte
+  writeonly: bool # 1 byte
   # padding of 7 bytes
 
 echo sizeof(Foo()[]) # 32
