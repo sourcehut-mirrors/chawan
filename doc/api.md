@@ -672,6 +672,10 @@ export function myMenu(m) {
 Now you can open the custom menu using
 `pager.openCustomMenu("myMenu")`.
 
+Async menu functions are allowed (e.g. `export async function ...`).
+In that case, the pager displays "Loading..." until the menu's contents
+are fully loaded.
+
 The parameter `m` is an instance of the `SelectBuilder` interface, for
 which public methods are:
 

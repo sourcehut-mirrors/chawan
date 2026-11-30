@@ -1184,19 +1184,19 @@ function bufferMenu(m) {
     m.line("comma (,)/period (.): previous/next │ D: delete");
 }
 
-Pager.prototype.openMenuInternal = async function(init) {
-    let {x, y, options} = init;
+Pager.prototype.openMenuInternal = function(x, y, options, doneCb = null) {
     const buffer = this.buffer;
-    let oldMenu = this.menu;
     x ??= this.menu ? this.menu.x + this.menu.width - 1 : buffer?.acursorx;
     y ??= this.menu ? this.menu.y + this.menu.cursory : buffer?.acursory;
     x = Math.max(x, 0);
     y = Math.max(y, 0);
-    let commands = "";
     const select = new Select(options, x, y, this.bufWidth, this.bufHeight,
                               (idx, close) => {
-        if (close)
+        if (close) {
             this.popMenu();
+            if (doneCb)
+                doneCb();
+        }
         if (idx != -1)
             options.callback(idx);
     });
@@ -1213,22 +1213,47 @@ Pager.prototype.openCustomMenu = async function(name, init = {}) {
     if (!(name in this.menuMap))
         throw TypeError(`menu ${name} not found`);
     const options = new SelectBuilder(config.select);
-    this.menuMap[name](options);
-    return this.openMenuInternal({x, y, options});
+    const res = this.menuMap[name](options);
+    if (res instanceof Promise) {
+        const loadingOptions = new SelectBuilder(config.select);
+        loadingOptions.line("Loading...");
+        let closed = false;
+        const loadingPromise = new Promise((resolve, reject) => {
+            try {
+                this.openMenuInternal(x, y, loadingOptions, function() {
+                    closed = true;
+                    resolve();
+                });
+            } catch (e) {
+                reject(e);
+            }
+        });
+        try {
+            await Promise.race([res, loadingPromise]);
+        } catch (e) {
+            if (!closed)
+                this.popMenu();
+            throw e;
+        }
+        if (closed)
+            return;
+        this.popMenu();
+    }
+    return this.openMenuInternal(x, y, options);
 }
 
 /* public */
 Pager.prototype.openMenu = async function(x = undefined, y = undefined) {
     const options = new SelectBuilder(config.select);
     mainMenu(options);
-    return this.openMenuInternal({x, y, options});
+    return this.openMenuInternal(x, y, options);
 }
 
 /* public */
 Pager.prototype.openBufferMenu = async function(x = undefined, y = undefined) {
     const options = new SelectBuilder(config.select);
     bufferMenu(options);
-    return this.openMenuInternal({x, y, options});
+    return this.openMenuInternal(x, y, options);
 }
 
 /* public */

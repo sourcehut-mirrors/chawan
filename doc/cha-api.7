@@ -747,6 +747,11 @@ Then, export your menu as follows:
 Now you can open the custom menu using
 \f[CR]pager.openCustomMenu(\(dqmyMenu\(dq)\f[R].
 .PP
+Async menu functions are allowed
+(e.g.\ \f[CR]export async function ...\f[R]).
+In that case, the pager displays \(lqLoading\&...\(rq until the
+menu\(cqs contents are fully loaded.
+.PP
 The parameter \f[CR]m\f[R] is an instance of the
 \f[CR]SelectBuilder\f[R] interface, for which public methods are:
 .TP
