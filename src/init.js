@@ -1217,16 +1217,13 @@ Pager.prototype.openCustomMenu = async function(name, init = {}) {
     if (res instanceof Promise) {
         const loadingOptions = new SelectBuilder(config.select);
         loadingOptions.line("Loading...");
-        let closed = false;
-        const loadingPromise = new Promise((resolve, reject) => {
-            try {
-                this.openMenuInternal(x, y, loadingOptions, function() {
-                    closed = true;
-                    resolve();
-                });
-            } catch (e) {
-                reject(e);
-            }
+        let closed = true;
+        const loadingPromise = new Promise(resolve => {
+            this.openMenuInternal(x, y, loadingOptions, function() {
+                closed = true;
+                resolve();
+            });
+            closed = false;
         });
         try {
             await Promise.race([res, loadingPromise]);
