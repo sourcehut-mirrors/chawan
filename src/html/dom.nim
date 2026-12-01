@@ -5225,9 +5225,17 @@ proc attrulgz*(element: Element; s: StaticAtom): Opt[uint32] =
 proc attrul*(element: Element; s: StaticAtom): Opt[uint32] =
   return parseUInt32(element.attr(s).toOpenArray(), allowSign = true)
 
-proc attrdgz(element: Element; s: StaticAtom): Opt[float64] =
-  let d = parseFloat64(element.attr(s))
-  if isNaN(d) or d <= 0:
+proc attrd(element: Element; name: StaticAtom): Opt[float64] =
+  let s = element.attr(name)
+  var i = s.skipBlanks(0)
+  let d = atod(s.toCStringConst(), i)
+  if isNaN(d):
+    return err()
+  ok(d)
+
+proc attrdgz(element: Element; name: StaticAtom): Opt[float64] =
+  let d = element.attrd(name).get(0)
+  if d <= 0:
     return err()
   ok(d)
 
@@ -5858,7 +5866,7 @@ proc isDefined*(element: Element): bool =
 proc getProgressPosition*(element: Element): float64 =
   if not element.attrb(satValue):
     return -1
-  let value = element.attrdgz(satValue).get(0)
+  let value = element.attrd(satValue).get(0)
   let max = element.attrdgz(satMax).get(1)
   return min(value, max) / max
 
@@ -6791,7 +6799,7 @@ proc tagType*(element: HTMLElement): TagType =
 type
   ReflectType = enum
     rtStr, rtStrNull, rtUrl, rtBool, rtLong, rtUlongGz, rtUlong, rtDoubleGz,
-    rtReferrerPolicy, rtCrossOrigin, rtMethod, rtForm, rtDir
+    rtDoubleGzClamp, rtReferrerPolicy, rtCrossOrigin, rtMethod, rtForm, rtDir
 
   ReflectEntry = object
     attrname: StaticAtom
@@ -6827,6 +6835,9 @@ template makeco(name: StaticAtom): ReflectEntry =
 
 template makem(name: StaticAtom): ReflectEntry =
   ReflectEntry(attrname: name, t: rtMethod)
+
+template makedgzc(name: StaticAtom; default: uint32): ReflectEntry =
+  ReflectEntry(attrname: name, t: rtDoubleGzClamp, u: default)
 
 template makedgz(name: StaticAtom; default: uint32): ReflectEntry =
   ReflectEntry(attrname: name, t: rtDoubleGz, u: default)
@@ -6878,7 +6889,7 @@ type ReflectedAttr* = enum
   raCite = "cite"
   raHref = "href"
   raData = "data"
-  raValueDoubleGz = "value"
+  raValueProgress = "value"
   raValuetype = "valuetype"
   raMax = "max"
   raForm = "form"
@@ -6930,7 +6941,7 @@ const ReflectMap = [
   raCite: makeurl(satCite),
   raHref: makeurl(satHref),
   raData: makeurl(satData),
-  raValueDoubleGz: makedgz(satValue, 0),
+  raValueProgress: makedgzc(satValue, 0),
   raValuetype: makedgz(satValue, 0),
   raMax: makedgz(satMax, 1),
   raForm: makeform(),
@@ -6984,7 +6995,7 @@ proc jsReflectGet0(ctx: JSContext; htmlElement: HTMLElement; magic: cint):
     return ctx.toJS(element.attrl(name).get(i))
   of rtUlong: return ctx.toJS(element.attrul(name).get(entry.u))
   of rtUlongGz: return ctx.toJS(element.attrulgz(name).get(entry.u))
-  of rtDoubleGz:
+  of rtDoubleGz, rtDoubleGzClamp:
     # we do not have fractional default values, so we actually store them
     # as uint32 and convert here.
     let f = float32(entry.u)
@@ -7031,12 +7042,15 @@ proc jsReflectSet0(ctx: JSContext; htmlElement: HTMLElement; val: JSValueConst;
     ?ctx.fromJS(val, x)
     if x > 0:
       element.setAttr(ctx, name, x.toStr().asDOMString)
-  of rtDoubleGz:
+  of rtDoubleGz, rtDoubleGzClamp:
     var x: float64
     ?ctx.fromJS(val, x)
     if classify(x) in {fcInf, fcNegInf, fcNan}:
       return JS_ThrowTypeError(ctx, "double expected")
-    element.setAttr(ctx, name, dtoa(x).asDOMString)
+    if x > 0:
+      element.setAttr(ctx, name, dtoa(x).asDOMString)
+    elif entry.t == rtDoubleGzClamp:
+      element.setAttr(ctx, name, domStr("0"))
   of rtForm: discard
   return JS_UNDEFINED
 
@@ -8481,7 +8495,7 @@ proc registerElements(ctx: JSContext): Opt[void] =
     ?ctx.reflectAttributes(HTMLSourceElementDef.id, raMedia, raType, raWidth,
       raHeight, raSrc, raSrcset, raSizes)
     ?ctx.reflectAttributes(HTMLModElementDef.id, raDatetime, raCite)
-    ?ctx.reflectAttributes(HTMLProgressElementDef.id, raValueDoubleGz, raMax)
+    ?ctx.reflectAttributes(HTMLProgressElementDef.id, raValueProgress, raMax)
     ?ctx.reflectAttributes(HTMLSlotElementDef.id, raName)
     ?ctx.reflectAttributes(HTMLParamElementDef.id, raName, raValueStr, raType,
       raValuetype)

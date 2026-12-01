@@ -56,12 +56,13 @@ assertEquals(h.formMethod, "get")
 assertEquals(i.value, 0.5);
 assertEquals(i.max, 1);
 i.setAttribute("max", "2\0asdf");
-assertEquals(i.max, 1);
+assertEquals(i.max, 2);
 i.removeAttribute("max");
 assertEquals(i.max, 1);
+assertEquals(i.getAttribute("value"), ".5");
 i.value = -1;
 assertEquals(i.value, 0);
-assertEquals(i.getAttribute("value"), "-1");
+assertEquals(i.getAttribute("value"), "0");
 i.max = -1;
 assertEquals(i.max, 1);
 i.max = 0;
@@ -70,6 +71,10 @@ i.max = 2;
 assertEquals(i.getAttribute("max"), "2");
 i.setAttribute("max", 9.5);
 assertEquals(i.max, 9.5);
+i.setAttribute("max", "  8.5");
+assertEquals(i.max, 8.5);
+i.setAttribute("max", "8.5\v");
+assertEquals(i.max, 8.5);
 {
 	const dummy = {};
 	dummy[Symbol.toPrimitive] = () => {throw RangeError()};
