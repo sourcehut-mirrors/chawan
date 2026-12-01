@@ -6883,6 +6883,7 @@ type ReflectedAttr* = enum
   raMax = "max"
   raForm = "form"
   # super-global attributes
+  raAutofocus = "autofocus"
   raTitle = "title"
   raLang = "lang"
   raDir = "dir"
@@ -6934,13 +6935,14 @@ const ReflectMap = [
   raMax: makedgz(satMax, 1),
   raForm: makeform(),
   # super-global attributes
+  raAutofocus: makeb(satAutofocus),
   raTitle: makes(satTitle),
   raLang: makes(satLang),
   raDir: makedir(),
-  raHidden: makeb(satHidden)
+  raHidden: makeb(satHidden),
 ]
 
-const SuperGlobalAttrs = [raTitle, raLang, raDir, raHidden]
+const SuperGlobalAttrs = [raAutofocus, raTitle, raLang, raDir, raHidden]
 
 static:
   # In the reflection magic we allocate 9 bits to attribute names and 7 bits
