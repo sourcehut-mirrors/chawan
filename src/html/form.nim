@@ -2,11 +2,14 @@
 
 {.push raises: [].}
 
+import config/conftypes
 import config/history
 import encoding/charset
+import encoding/encoder
 import html/catom
 import html/dom
 import html/domexception
+import html/event
 import js/fromjs
 import js/jsbind
 import js/jsnull
@@ -18,6 +21,7 @@ import js/jsutils
 import js/quickjs
 import js/tojs
 import server/blob
+import server/headers
 import server/request
 import server/url
 import utils/assert
@@ -146,6 +150,7 @@ type
 
 # Forward declarations
 proc resetFormOwner(element: FormAssociatedElement)
+proc canSubmitImplicitly*(form: HTMLFormElement): bool
 
 proc files*(this: HTMLInputElement): FileList
 proc checked*(input: HTMLInputElement): bool
@@ -292,7 +297,7 @@ proc getFormMethodAttr(element: Element; name: StaticAtom): Str
     return str("")
   return parseFormMethod(s).toStr()
 
-proc isSubmitButton*(element: Element): bool =
+proc isSubmitButton(element: Element): bool =
   if (let element = element as HTMLButtonElement; element != nil):
     return element.buttonType == btSubmit
   elif (let element = element as HTMLInputElement; element != nil):
@@ -556,6 +561,11 @@ proc setForm*(element: FormAssociatedElement; form: HTMLFormElement) =
   form.controlsTail = element
   form.asNode.document.invalidateCollections()
 
+proc canSubmitOnClick*(fae: FormAssociatedElement): bool =
+  if fae.form == nil:
+    return false
+  fae.asElement.isSubmitButton() or fae.form.canSubmitImplicitly()
+
 proc resetFormOwner(element: FormAssociatedElement) =
   element.parserInserted = false
   if element.form != nil:
@@ -650,7 +660,7 @@ proc resetForm*(form: HTMLFormElement; ctx: JSContext) =
 # https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-form-data-set
 # Warning: we skip the first "constructing entry list" check; the caller must
 # do it.
-proc constructEntryList*(form: HTMLFormElement; submitter: HTMLElement;
+proc constructEntryList(form: HTMLFormElement; submitter: HTMLElement;
     charset = csUtf8): seq[FormDataEntry] =
   chaAssert not form.constructingEntryList
   form.constructingEntryList = true
@@ -718,6 +728,152 @@ proc constructEntryList*(form: HTMLFormElement; submitter: HTMLElement;
         entrylist.add((dirname, dir))
   form.constructingEntryList = false
   move(entrylist)
+
+proc serializePlainTextFormData(entryList: seq[FormDataEntry]): Str =
+  var buf = initGrowbuf()
+  for entry in entryList:
+    let value = if entry.isstr: entry.svalue else: entry.name
+    buf.addM(entry.name, '=', value, "\r\n")
+  buf.toStr()
+
+# https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart/form-data-encoding-algorithm
+proc makeCRLF(s: Str): Str =
+  var buf = initGrowbufOfCap(s.len)
+  for i, c in s:
+    if c == '\n' and (i == 0 or s[i - 1] != '\r'):
+      buf &= '\r'
+    buf &= c
+    if c == '\r' and (i + 1 >= s.len or s[i + 1] != '\n'):
+      buf &= '\n'
+  buf.toStr()
+
+proc toNameValuePairs(list: seq[FormDataEntry]): seq[tuple[name, value: Str]] =
+  var pairs = newSeq[tuple[name, value: Str]]()
+  for entry in list:
+    if entry.isstr:
+      pairs.add((entry.name, entry.svalue))
+    else:
+      pairs.add((entry.name, entry.name))
+  pairs
+
+proc pickCharset(form: HTMLFormElement): Charset =
+  if form.asElement.attrb(satAcceptCharset):
+    let input = form.asElement.attr(satAcceptCharset)
+    for label in input.split(AsciiWhitespace):
+      let charset = getCharset(label)
+      if charset != csUnknown:
+        return charset.getOutputEncoding()
+    return csUtf8
+  return form.asNode.document.charset.getOutputEncoding()
+
+# https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-submission-algorithm
+# note: for the most part, this is a pure function so long as you set
+# dispatchEvent = false, which is useful for checking what a form
+# submission will do in advance
+proc submitFormInit*(form: HTMLFormElement; window: Window;
+    submitter: HTMLElement; dispatchEvent = true): Request =
+  if form.constructingEntryList:
+    return Request(nil)
+  if dispatchEvent and window.settings.scripting != smFalse:
+    if form.firing:
+      return Request(nil)
+    form.firing = true
+    #TODO user validity/validity constraints
+    let jsSubmitter = if submitter != form:
+      submitter.asEventTarget
+    else:
+      EventTarget(nil)
+    let event = newSubmitEvent(satSubmit.view(), SubmitEventInit(
+      submitter: EventTargetHTMLElement(jsSubmitter),
+      bubbles: true,
+      cancelable: true
+    )).asEvent
+    if event != nil:
+      event.setTrusted()
+      let canceled = window.jsctx.dispatch(form.asEventTarget, event)
+      form.firing = false
+      if canceled:
+        return Request(nil)
+  let charset = form.pickCharset()
+  var entryList = form.constructEntryList(submitter, charset)
+  let document = form.asNode.document
+  let action = submitter.asElement.getFormAction()
+  let parsedAction = if action != "":
+    document.parseURL0(action)
+  else:
+    newURL(document.url)
+  if parsedAction == nil:
+    return Request(nil)
+  let enctype = submitter.asElement.getFormEnctype()
+  let formMethod = submitter.asElement.getFormMethod()
+  let httpMethod = case formMethod
+  of fmDialog: return Request(nil) #TODO
+  of fmGet: hmGet
+  of fmPost: hmPost
+  #TODO target, noopener
+  chaAssert httpMethod in {hmGet, hmPost}
+  let schemeType = parsedAction.schemeType
+  if schemeType == stMailto:
+    if httpMethod == hmGet:
+      # mail with headers
+      let kvlist = entryList.toNameValuePairs()
+      parsedAction.setSearch(serializeFormURLEncoded(kvlist, charset,
+        spaceAsPlus = false, questionMark = true))
+      return newRequest(parsedAction, httpMethod)
+    # mail as body
+    let body = if enctype == fetTextPlain: # ignores charset
+      percentEncode(serializePlainTextFormData(entryList),
+        PathPercentEncodeSet)
+    else:
+      serializeFormURLEncoded(entryList.toNameValuePairs(), charset)
+    parsedAction.search = if parsedAction.search == "" or
+        parsedAction.search == "?":
+      initStrM("?body=", body)
+    else:
+      initStrM(parsedAction.search, "&body=", body)
+    return newRequest(parsedAction, httpMethod)
+  elif schemeType in {stFtp, stJavascript} or
+      schemeType == stData and httpMethod == hmPost:
+    return newRequest(parsedAction) # get action URL
+  elif httpMethod == hmGet:
+    # mutate action URL
+    let kvlist = entryList.toNameValuePairs()
+    let search = serializeFormURLEncoded(kvlist, charset, questionMark = true)
+    parsedAction.setSearch(search)
+    return newRequest(parsedAction, httpMethod)
+  else:
+    # submit as entity body
+    var contentType = enctype.toStr()
+    let body = case enctype
+    of fetUrlencoded:
+      let kvlist = entryList.toNameValuePairs()
+      RequestBody(t: rbtString, s: serializeFormURLEncoded(kvlist, charset))
+    of fetMultipart:
+      let formData = newFormData0(window.urandom)
+      if formData == nil:
+        return Request(nil)
+      formData.entries = move(entryList)
+      for entry in formData.entries.mitems:
+        if charset != csUtf8:
+          entry.name = entry.name.encodeAll(charset)
+          if entry.isstr:
+            entry.svalue = entry.svalue.encodeAll(charset)
+        entry.name = makeCRLF(entry.name)
+        if entry.isstr:
+          entry.svalue = makeCRLF(entry.svalue)
+      contentType = formData.getContentType()
+      RequestBody(t: rbtMultipart, multipart: formData)
+    of fetTextPlain:
+      var text = serializePlainTextFormData(entryList)
+      if charset != csUtf8:
+        text = text.encodeAll(charset)
+      RequestBody(t: rbtString, s: text)
+    let headers = newHeaders(hgRequest, @{
+      byteStr("Content-Type"): contentType.asByteString
+    })
+    if headers == nil:
+      return Request(nil)
+    return newRequest(parsedAction, httpMethod, headers, body)
 
 proc newFormDataImpl(ctx: JSContext; argv: varargs[JSValueConst]):
     Opt[FormData] {.exportc: "cha_$1".} =

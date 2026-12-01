@@ -509,4 +509,9 @@ proc getLocaleCharset*(s: Str): Charset =
   # UTF-8.
   return DefaultCharset
 
+proc getOutputEncoding*(charset: Charset): Charset =
+  if charset in {csReplacement, csUtf16be, csUtf16le}:
+    return csUtf8
+  return charset
+
 {.pop.}
