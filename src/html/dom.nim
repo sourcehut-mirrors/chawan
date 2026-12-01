@@ -5698,8 +5698,9 @@ proc insertionSteps(element: Element; ctx: JSContext;
   of ttScript:
     postConnectionNodes.add(element)
   of ttBase:
-    element.asNode.document.internalBaseURL = URL(nil)
-    #TODO invalidate :visited
+    if element.asNode.isConnected():
+      element.asNode.document.internalBaseURL = URL(nil)
+      #TODO invalidate :visited
   elif element.namespaceURI == satNamespaceSVG:
     element.insertionStepsSVG()
   else:
