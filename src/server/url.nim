@@ -1246,26 +1246,20 @@ proc parseFromURLEncoded(input: openArray[char]): seq[(Str, Str)] =
     res.add((percentDecode(name.toStr()), percentDecode(value.toStr())))
   move(res)
 
-proc addFormKVPair(buf: var Growbuf; name, value: Str; spaceAsPlus: bool) =
+proc addFormKVPair*(buf: var Growbuf; name, value: Str; spaceAsPlus: bool) =
+  if buf.len > 0 and buf != "?":
+    buf &= '&'
   buf.addPercentEncode(name, ApplicationXWWWFormUrlEncodedSet, spaceAsPlus)
   buf &= '='
   buf.addPercentEncode(value, ApplicationXWWWFormUrlEncodedSet, spaceAsPlus)
 
-# https://url.spec.whatwg.org/#urlencoded-serializing
-proc serializeFormURLEncoded*(kvs: seq[(Str, Str)]; charset = csUtf8;
-    spaceAsPlus = true; questionMark = false): Str =
+proc serializeFormURLEncoded(kvs: seq[(Str, Str)]; questionMark = false): Str =
+  # https://url.spec.whatwg.org/#urlencoded-serializing
   var buf = initGrowbuf()
   if questionMark and kvs.len > 0:
     buf &= '?'
   for (name, value) in kvs:
-    if buf.len > 0:
-      buf &= '&'
-    if charset != csUtf8:
-      let name = name.encodeAll(charset)
-      let value = value.encodeAll(charset)
-      buf.addFormKVPair(name, value, spaceAsPlus)
-    else:
-      buf.addFormKVPair(name, value, spaceAsPlus)
+    buf.addFormKVPair(name, value, spaceAsPlus = true)
   buf.toStr()
 
 proc findSearchParam(url: URL; name: openArray[char]): int =

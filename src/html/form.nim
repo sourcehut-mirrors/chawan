@@ -747,14 +747,21 @@ proc makeCRLF(s: Str): Str =
       buf &= '\n'
   buf.toStr()
 
-proc toNameValuePairs(list: seq[FormDataEntry]): seq[tuple[name, value: Str]] =
-  var pairs = newSeq[tuple[name, value: Str]]()
+proc serializeFormURLEncoded(list: seq[FormDataEntry]; charset = csUtf8;
+    spaceAsPlus = true; questionMark = false): Str =
+  # https://url.spec.whatwg.org/#urlencoded-serializing
+  var buf = initGrowbuf()
+  if questionMark and list.len > 0:
+    buf &= '?'
   for entry in list:
-    if entry.isstr:
-      pairs.add((entry.name, entry.svalue))
+    let value = if entry.isstr: entry.svalue else: entry.name
+    if charset != csUtf8:
+      let name = entry.name.encodeAll(charset)
+      let value = value.encodeAll(charset)
+      buf.addFormKVPair(name, value, spaceAsPlus)
     else:
-      pairs.add((entry.name, entry.name))
-  pairs
+      buf.addFormKVPair(entry.name, value, spaceAsPlus)
+  buf.toStr()
 
 proc pickCharset(form: HTMLFormElement): Charset =
   if form.asElement.attrb(satAcceptCharset):
@@ -816,16 +823,16 @@ proc submitFormInit*(form: HTMLFormElement; window: Window;
   if schemeType == stMailto:
     if httpMethod == hmGet:
       # mail with headers
-      let kvlist = entryList.toNameValuePairs()
-      parsedAction.setSearch(serializeFormURLEncoded(kvlist, charset,
-        spaceAsPlus = false, questionMark = true))
+      let search = serializeFormURLEncoded(entryList, charset,
+        spaceAsPlus = false, questionMark = true)
+      parsedAction.setSearch(search)
       return newRequest(parsedAction, httpMethod)
     # mail as body
     let body = if enctype == fetTextPlain: # ignores charset
       percentEncode(serializePlainTextFormData(entryList),
         PathPercentEncodeSet)
     else:
-      serializeFormURLEncoded(entryList.toNameValuePairs(), charset)
+      serializeFormURLEncoded(entryList, charset)
     parsedAction.search = if parsedAction.search == "" or
         parsedAction.search == "?":
       initStrM("?body=", body)
@@ -837,8 +844,8 @@ proc submitFormInit*(form: HTMLFormElement; window: Window;
     return newRequest(parsedAction) # get action URL
   elif httpMethod == hmGet:
     # mutate action URL
-    let kvlist = entryList.toNameValuePairs()
-    let search = serializeFormURLEncoded(kvlist, charset, questionMark = true)
+    let search = serializeFormURLEncoded(entryList, charset,
+      questionMark = true)
     parsedAction.setSearch(search)
     return newRequest(parsedAction, httpMethod)
   else:
@@ -846,8 +853,7 @@ proc submitFormInit*(form: HTMLFormElement; window: Window;
     var contentType = enctype.toStr()
     let body = case enctype
     of fetUrlencoded:
-      let kvlist = entryList.toNameValuePairs()
-      RequestBody(t: rbtString, s: serializeFormURLEncoded(kvlist, charset))
+      RequestBody(t: rbtString, s: serializeFormURLEncoded(entryList, charset))
     of fetMultipart:
       let formData = newFormData0(window.urandom)
       if formData == nil:
