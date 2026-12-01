@@ -711,10 +711,10 @@ proc jsFinish(opaque: RootRef; response: Response) =
   let resolve = move(opaque.resolve)
   let reject = move(opaque.reject)
   if response != nil:
-    let val = ctx.toJS(response)
+    let val = trace(ctx.toJS(response))
     if not JS_IsException(val.vc):
       #TODO invoke?
-      let res = trace(ctx.callSink(resolve, JS_UNDEFINED.vc, val))
+      let res = trace(ctx.call(resolve, JS_UNDEFINED.vc, val.vc))
       if JS_IsException(res):
         ctx.consoleError(ctx.getExceptionMsg())
   else:

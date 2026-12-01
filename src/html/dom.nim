@@ -7206,13 +7206,13 @@ proc onFinishToBlob(response: Response; success: bool) =
     JS_FreeContext(ctx)
     return
   let blob = response.onFinishBlob()
-  let jsBlob = ctx.toJSNew(blob)
+  let jsBlob = trace(ctx.toJSNew(blob))
   if JS_IsException(jsBlob.vc):
     JS_FreeContext(ctx)
     return
   let window = this.asNode.document.window
   #TODO invoke (with all the ceremony that entails)
-  let res = trace(ctx.callSink(callback, JS_UNDEFINED.vc, jsBlob))
+  let res = trace(ctx.call(callback, JS_UNDEFINED.vc, jsBlob.vc))
   let rt = JS_GetRuntime(ctx)
   let inScript = rt.getOpaque().inScript
   if JS_IsException(res.vc):

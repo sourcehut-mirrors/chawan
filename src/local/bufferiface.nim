@@ -800,12 +800,12 @@ proc handleCommand*(ctx: JSContext; iface: BufferInterface): IfaceResult =
     var res = irOk
     if i >= 0:
       let it = iface.map[i]
-      let val = if it.get == nil:
+      let val = trace(if it.get == nil:
         JS_UNDEFINED
       else:
-        it.get(ctx, iface, iface.partialReader.r)
+        it.get(ctx, iface, iface.partialReader.r))
       if not JS_IsException(val.vc) and it.fun != nil:
-        let ret = trace(ctx.callSink(it.fun, JS_UNDEFINED.vc, val))
+        let ret = trace(ctx.call(it.fun, JS_UNDEFINED.vc, val.vc))
         if JS_IsException(ret):
           res = irException
       else:

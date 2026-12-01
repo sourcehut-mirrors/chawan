@@ -176,14 +176,12 @@ proc getCursorY*(select: Select): int =
   return max(select.y + 1 + select.cursory - select.fromy, 0)
 
 proc finish(ctx: JSContext; select: Select): JSValue =
-  let selected = ctx.toJS(select.selected)
-  if JS_IsException(selected.vc):
-    return JS_EXCEPTION
+  let selected = ?trace(ctx.toJS(select.selected))
   let close = if select.selected >= 0 and select.selected < select.options.len:
     ctx.toJS(select.options[select.selected].optionType != sotMenu)
   else:
     JS_TRUE
-  ctx.callSink(select.finish, JS_UNDEFINED.vc, selected, close)
+  ctx.call(select.finish, JS_UNDEFINED.vc, selected.vc, close.vc)
 
 proc cursorNextMatch(select: Select; regex: REBytecode; wrap: bool) =
   var j = -1

@@ -276,7 +276,8 @@ proc jsFinish0(opaque: JSBlobOpaque; val: JSValue) =
   opaque.ctx = nil
   if not JS_IsException(val.vc):
     #TODO invoke?
-    let res = trace(ctx.callSink(resolve, JS_UNDEFINED.vc, val))
+    let res = trace(ctx.call(resolve, JS_UNDEFINED.vc, val.vc))
+    JS_FreeValue(ctx, val)
     if JS_IsException(res):
       ctx.consoleError(ctx.getExceptionMsg())
   else:

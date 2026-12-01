@@ -114,15 +114,6 @@ proc call*(ctx: JSContext; funcObj: sink JSCallback; this: JSValueConst;
   JS_Call(ctx, funcObj.value, this, cast[cint](argv.len),
     argv.toJSValueConstArray())
 
-proc callSink*(ctx: JSContext; funcObj: sink JSCallback; this: JSValueConst;
-    argv: varargs[JSValue]): JSValue =
-  ## Call `funcObj` with the this value `this` and parameters `argv`, then
-  ## free each element of `argv`.
-  let res = JS_Call(ctx, funcObj.value, this, cast[cint](argv.len),
-    argv.toJSValueConstArray())
-  ctx.freeValues(argv)
-  res
-
 proc invoke*(ctx: JSContext; val: JSObject; atom: JSAtom;
     argv: varargs[JSValueConst]): JSValue =
   ## Invoke the function named `atom` on `val`.

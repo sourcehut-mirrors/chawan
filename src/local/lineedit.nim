@@ -200,9 +200,9 @@ proc generateOutput*(edit: LineEdit; hlcolor: CellColor;
     grid[x] = FixedCell()
     inc x
 
-proc resolve(ctx: JSContext; edit: LineEdit; val: JSValue): JSValue =
+proc resolve(ctx: JSContext; edit: LineEdit; val: JSValueConst): JSValue =
   let resolve = move(edit.resolve)
-  return ctx.callSink(resolve, JS_UNDEFINED.vc, val)
+  ctx.call(resolve, JS_UNDEFINED.vc, val)
 
 proc update(ctx: JSContext; edit: LineEdit): JSValue =
   if edit.update == nil:
@@ -287,15 +287,13 @@ jsClassDef(LineEdit):
     return edit.text.substr(edit.selectStart, edit.selectEnd - 1)
 
   proc cancel(ctx: JSContext; edit: LineEdit): JSValue {.jsfunc.} =
-    return ctx.resolve(edit, JS_NULL)
+    ctx.resolve(edit, JS_NULL.vc)
 
   proc submit(ctx: JSContext; edit: LineEdit): JSValue {.jsfunc.} =
     if edit.hist.mtime == 0 and edit.text.len > 0:
       edit.hist.addInput(edit.text)
-    let text = ctx.toJS(edit.text)
-    if JS_IsException(text.vc):
-      return JS_EXCEPTION
-    return ctx.resolve(edit, text)
+    let text = ?trace(ctx.toJS(edit.text))
+    ctx.resolve(edit, text.vc)
 
   proc backspace(ctx: JSContext; edit: LineEdit): JSValue {.jsfunc.} =
     if edit.cursori > 0:
