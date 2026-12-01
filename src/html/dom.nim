@@ -6850,107 +6850,116 @@ template makedir(): ReflectEntry =
 
 # Note: this table only works for tag types with a registered interface.
 type ReflectedAttr* = enum
-  raTarget = "target"
+  raAlt = "alt"
+  raCite = "cite"
   raColor = "color"
+  raCols = "cols"
+  raContent = "content"
+  raCrossorigin = "crossorigin"
+  raData = "data"
+  raDatetime = "datetime"
+  raDisabled = "disabled"
+  raEncoding = "encoding"
+  raEnctype = "enctype"
   raFace = "face"
-  raSizeStr = "size"
-  raValueStr = "value"
-  raValueLong = "value"
+  raFor = "for"
+  raForm = "form"
+  raFormmethod = "formmethod"
+  raHeight = "height"
+  raHref = "href"
+  raHttpequiv = "http-equiv"
+  raIsmap = "ismap"
+  raMax = "max"
+  raMaxStr = "max"
+  raMedia = "media"
+  raMethod = "method"
+  raMinStr = "min"
+  raName = "name"
+  raNovalidate = "novalidate"
+  raOpen = "open"
+  raReferrerpolicy = "referrerpolicy"
+  raRel = "rel"
   raRequired = "required"
   raReversed = "reversed"
-  raName = "name"
-  raOpen = "open"
-  raNovalidate = "novalidate"
-  raSelected = "selected"
-  raRel = "rel"
-  raFor = "for"
-  raHttpequiv = "http-equiv"
-  raContent = "content"
-  raMedia = "media"
-  raDatetime = "datetime"
-  raType = "type"
-  raCols = "cols"
   raRows = "rows"
-  raSizeSelect = "size"
+  raSelected = "selected"
   raSizeInput = "size"
-  raWidth = "width"
-  raHeight = "height"
-  raAlt = "alt"
-  raSrcset = "srcset"
+  raSizeSelect = "size"
+  raSizeStr = "size"
   raSizes = "sizes"
-  raCrossorigin = "crossorigin"
-  raReferrerpolicy = "referrerpolicy"
-  raMethod = "method"
-  raFormmethod = "formmethod"
-  raUsemap = "usemap"
-  raIsmap = "ismap"
-  raDisabled = "disabled"
   raSrc = "src"
-  raCite = "cite"
-  raHref = "href"
-  raData = "data"
+  raSrcset = "srcset"
+  raTarget = "target"
+  raType = "type"
+  raUsemap = "usemap"
+  raValueLong = "value"
   raValueProgress = "value"
+  raValueStr = "value"
   raValuetype = "valuetype"
-  raMax = "max"
-  raForm = "form"
+  raWidth = "width"
   # super-global attributes
   raAutofocus = "autofocus"
-  raTitle = "title"
-  raLang = "lang"
   raDir = "dir"
   raHidden = "hidden"
+  raLang = "lang"
+  raTitle = "title"
 
 const ReflectMap = [
   # non-global attributes
-  raTarget: makes(satTarget),
+  raAlt: makes(satAlt),
+  raCite: makeurl(satCite),
   raColor: makesnull(satColor),
+  raCols: makeul(satCols, 20u32),
+  raContent: makes(satContent),
+  raCrossorigin: makeco(satCrossorigin),
+  raData: makeurl(satData),
+  raDatetime: makes(satDatetime),
+  raDisabled: makeb(satDisabled),
+  raEncoding: makes(satEncoding),
+  raEnctype: makes(satEnctype),
   raFace: makes(satFace),
-  raSizeStr: makes(satSize),
-  raValueStr: makes(satValue),
-  raValueLong: makel(satValue),
+  raFor: makes(satFor),
+  raForm: makeform(),
+  raFormmethod: makem(satFormmethod),
+  raHeight: makeul(satHeight, 150u32),
+  raHref: makeurl(satHref),
+  raHttpequiv: makes(satHttpEquiv),
+  raIsmap: makeb(satIsmap),
+  raMax: makedgz(satMax, 1),
+  raMaxStr: makes(satMax),
+  raMedia: makes(satMedia),
+  raMethod: makem(satMethod),
+  raMinStr: makes(satMin),
+  raName: makes(satName),
+  raNovalidate: makeb(satNovalidate),
+  raOpen: makes(satOpen),
+  raReferrerpolicy: makerp(satReferrerpolicy),
+  raRel: makes(satRel),
   raRequired: makeb(satRequired),
   raReversed: makeb(satReversed),
-  raName: makes(satName),
-  raOpen: makes(satOpen),
-  raNovalidate: makeb(satNovalidate),
-  raSelected: makeb(satSelected),
-  raRel: makes(satRel),
-  raFor: makes(satFor),
-  raHttpequiv: makes(satHttpEquiv),
-  raContent: makes(satContent),
-  raMedia: makes(satMedia),
-  raDatetime: makes(satDatetime),
-  raType: makes(satType),
-  raCols: makeul(satCols, 20u32),
   raRows: makeul(satRows, 1u32),
-  raSizeSelect: makeulgz(satSize, 0u32),
+  raSelected: makeb(satSelected),
   raSizeInput: makeulgz(satSize, 20u32),
-  raWidth: makeul(satWidth, 300u32),
-  raHeight: makeul(satHeight, 150u32),
-  raAlt: makes(satAlt),
-  raSrcset: makes(satSrcset),
+  raSizeSelect: makeulgz(satSize, 0u32),
+  raSizeStr: makes(satSize),
   raSizes: makes(satSizes),
-  raCrossorigin: makeco(satCrossorigin),
-  raReferrerpolicy: makerp(satReferrerpolicy),
-  raMethod: makem(satMethod),
-  raFormmethod: makem(satFormmethod),
-  raUsemap: makes(satUsemap),
-  raIsmap: makeb(satIsmap),
-  raDisabled: makeb(satDisabled),
   raSrc: makeurl(satSrc),
-  raCite: makeurl(satCite),
-  raHref: makeurl(satHref),
-  raData: makeurl(satData),
+  raSrcset: makes(satSrcset),
+  raTarget: makes(satTarget),
+  raType: makes(satType),
+  raUsemap: makes(satUsemap),
+  raValueLong: makel(satValue),
   raValueProgress: makedgzc(satValue, 0),
+  raValueStr: makes(satValue),
   raValuetype: makedgz(satValue, 0),
-  raMax: makedgz(satMax, 1),
-  raForm: makeform(),
+  raWidth: makeul(satWidth, 300u32),
+
   # super-global attributes
   raAutofocus: makeb(satAutofocus),
-  raTitle: makes(satTitle),
-  raLang: makes(satLang),
   raDir: makedir(),
   raHidden: makeb(satHidden),
+  raLang: makes(satLang),
+  raTitle: makes(satTitle),
 ]
 
 const SuperGlobalAttrs = [raAutofocus, raTitle, raLang, raDir, raHidden]

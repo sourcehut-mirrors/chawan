@@ -1350,9 +1350,9 @@ proc addFormModule*(ctx: JSContext): Opt[void] =
     ?ctx.addHyperlinkUtils(HTMLAreaElementDef.id)
     ?ctx.addConstructorAlias(newOption, HTMLOptionElementDef.id, "Option")
     ?ctx.reflectAttributes(HTMLFormElementDef.id, raName, raNovalidate,
-      raMethod)
+      raMethod, raEnctype, raEncoding)
     ?ctx.reflectAttributes(HTMLInputElementDef.id, raRequired, raName,
-      raSizeInput, raFormmethod, raSrc, raForm)
+      raSizeInput, raFormmethod, raSrc, raForm, raMaxStr, raMinStr)
     ?ctx.reflectAttributes(HTMLSelectElementDef.id, raRequired, raName,
       raSizeSelect, raDisabled, raForm)
     ?ctx.reflectAttributes(HTMLOptionElementDef.id, raSelected, raDisabled)
