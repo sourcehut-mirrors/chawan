@@ -709,7 +709,6 @@ jsClassDef(MutationObserver):
             prev.next = it.next
         prev = it
         it = it.next
-    # the spec forgot about nodes, but surely we want to empty it?
     this.nodes = @[]
     this.records = @[]
 
