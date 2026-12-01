@@ -261,7 +261,7 @@ proc doMan(man, keyword, section: Str) =
   else:
     initStrM(' ', quoteShellPosix(section))
   let cmd = initStrM("MANCOLOR=1 GROFF_NO_SGR=1 MAN_KEEP_FORMATTING=1 ", man,
-    sectionOpt, ' ', quoteShellPosix(keyword))
+    " --", sectionOpt, ' ', quoteShellPosix(keyword))
   let (ofile, efile) = myOpen(cmd).orDie(ceInternalError, "failed to run man")
   var manword = initGrowbuf(keyword)
   if section != "":
@@ -379,11 +379,17 @@ proc main() =
   let path = getArgv(2)
   if t == "-r":
     let (keyword, section) = parseSection(path)
+    if keyword.startsWith("-") or section.startsWith("-"):
+      cgiDie(ceInvalidURL, "section or keyword starts with hyphen")
     doMan(man, keyword, section)
   elif t == "-k":
     let (keyword, section) = parseSection(path)
+    if keyword.startsWith("-") or section.startsWith("-"):
+      cgiDie(ceInvalidURL, "section or keyword starts with hyphen")
     discard doKeyword(apropos, keyword, section)
   elif t == "-l":
+    if path.startsWith("-"):
+      cgiDie(ceInvalidURL, "path starts with hyphen")
     doLocal(man, path)
   else:
     discard chaStdout.writeLine("Cha-Control: ConnectionError 1 invalid scheme")
