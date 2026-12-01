@@ -1205,7 +1205,9 @@ proc importSheetFinish(window: Window; this: SheetElement;
 proc parseStylesheet(window: Window; this: SheetElement; s: Str;
     baseURL: URL; charset: Charset; layer: CAtom; finish: LoadSheetFinish;
     parseEnv: ParseSheetEnv; i: int) =
-  let sheet = s.parseStylesheet(baseURL, addr window.settings, coAuthor, layer)
+  let title = this.asElement.attr(satTitle)
+  let sheet = s.parseStylesheet(title, baseURL, addr window.settings, coAuthor,
+    layer)
   if sheet.s.importList.len == 0:
     let res = LoadSheetResult(head: sheet, tail: sheet)
     finish(window, this, res, parseEnv, i)
@@ -3817,8 +3819,8 @@ proc reflectEvent(document: Document; target: EventTarget;
 
 proc applyUASheet*(document: Document) =
   const ua = str(staticRead"res/ua.css")
-  let sheet = parseStylesheet(ua, URL(nil), addr document.window.settings,
-    coUserAgent, CAtomNull)
+  let sheet = parseStylesheet(ua, str(""), URL(nil),
+    addr document.window.settings, coUserAgent, CAtomNull)
   document.uaSheetsHead = sheet
   if document.documentElement != nil:
     document.documentElement.invalidate()
@@ -3827,8 +3829,8 @@ proc applyQuirksSheet*(document: Document) =
   if document.window == nil:
     return
   const quirks = str(staticRead"res/quirk.css")
-  let sheet = parseStylesheet(quirks, URL(nil), addr document.window.settings,
-    coUserAgent, CAtomNull)
+  let sheet = parseStylesheet(quirks, str(""), URL(nil),
+    addr document.window.settings, coUserAgent, CAtomNull)
   document.uaSheetsHead.next = sheet
   if document.documentElement != nil:
     document.documentElement.invalidate()
@@ -3836,8 +3838,8 @@ proc applyQuirksSheet*(document: Document) =
 proc applyUserSheets*(document: Document; user: openArray[Str]) =
   var tail: CSSStylesheet
   for s in user:
-    let sheet = parseStylesheet(s, URL(nil), addr document.window.settings,
-      coUser, CAtomNull)
+    let sheet = parseStylesheet(s, str(""), URL(nil),
+      addr document.window.settings, coUser, CAtomNull)
     if tail != nil:
       tail.next = sheet
     else:
@@ -5428,11 +5430,21 @@ proc reflectLocalAttr(element: Element; ctx: JSContext; name: StaticAtom;
           let html = document.documentElement
           if html != nil:
             html.invalidate()
+    elif name == satTitle:
+      #TODO update disabled?
+      for sheet in link.asSheetElement.sheets:
+        sheet.title = value.asStr
     if connected and name in {satHref, satRel, satDisabled}:
       link.fetchStarted = false
       let window = document.window
       if window != nil:
         window.loadLink(link)
+  of ttStyle:
+    if name == satTitle:
+      let element = element as HTMLStyleElement
+      #TODO update disabled?
+      for sheet in element.asSheetElement.sheets:
+        sheet.title = value.asStr
   of ttA:
     if name == satHref:
       element.flags.excl(efVisited)
@@ -5673,8 +5685,9 @@ proc insertionSteps(element: Element; ctx: JSContext;
     let style = element as HTMLStyleElement
     if style.asNode.isConnected():
       let document = style.asNode.document
+      let title = style.asElement.attr(satTitle)
       if document.sheetTitle == "":
-        document.sheetTitle = style.asElement.attr(satTitle)
+        document.sheetTitle = title
       style.updateSheet()
   of ttDetails:
     let u = element.findAttr(satOpen)
@@ -7537,10 +7550,9 @@ proc updateSheetFinish(window: Window; this: SheetElement; res: LoadSheetResult;
     env: ParseSheetEnv; i: int) =
   this.updateSheet(res.head, res.tail)
   if this.asNode.isConnected():
-    let title = this.asElement.attr(satTitle)
     let document = this.asNode.document
     for sheet in this.sheets:
-      sheet.disabled = title != "" and title != document.sheetTitle
+      sheet.disabled = sheet.title != "" and sheet.title != document.sheetTitle
 
 proc updateSheet*(this: HTMLStyleElement) =
   let document = this.asNode.document

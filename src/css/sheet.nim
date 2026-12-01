@@ -46,6 +46,7 @@ type
     prev*: CSSStylesheet
     next*: CSSStylesheet
     media*: Str # media attr
+    title*: Str # title attr
     toks: seq[CSSToken]
     baseLayer: CAtom
     origin: CSSOrigin
@@ -416,7 +417,7 @@ proc addAtRule(sheet: CSSStylesheet; atrule: CSSAtRule; base: URL;
       sheet.s.layers.add(names)
   ok()
 
-proc parseStylesheet*(iq: sink Str; base: URL;
+proc parseStylesheet*(iq: sink Str; title: Str; base: URL;
     settings: ptr EnvironmentSettings; origin: CSSOrigin; layer: CAtom):
     CSSStylesheet =
   var ctx = initCSSParser(iq)
@@ -424,7 +425,8 @@ proc parseStylesheet*(iq: sink Str; base: URL;
     settings: settings,
     origin: origin,
     baseLayer: layer,
-    applies: true
+    applies: true,
+    title: title
   )
   sheet.addRules(ctx, topLevel = true, base, layer)
   sheet.toks = move(ctx.toks)
