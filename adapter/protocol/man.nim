@@ -66,12 +66,11 @@ proc processBackspace(line: Str): Str =
         s &= (if inB: "</b>" else: "<b>")
         inB = pendingInB
       if thiscs.len > 0:
-        let cs = case line[thiscs.a]
-        of '&': str("&amp;")
-        of '<': str("&lt;")
-        of '>': str("&gt;")
-        else: line.substr(thiscs.a, thiscs.b)
-        s &= cs
+        case line[thiscs.a]
+        of '&': s &= "&amp;"
+        of '<': s &= "&lt;"
+        of '>': s &= "&gt;"
+        else: s &= line.toOpenArray(thiscs.a, thiscs.b)
       thiscs = i ..< i + n
       pendingInU = false
       pendingInB = false
@@ -83,12 +82,11 @@ proc processBackspace(line: Str): Str =
     s &= (if inB: "</b>" else: "<b>")
     inB = pendingInB
   if thiscs.len > 0:
-    let cs = case line[thiscs.a]
-    of '&': str("&amp;")
-    of '<': str("&lt;")
-    of '>': str("&gt;")
-    else: line.substr(thiscs.a, thiscs.b)
-    s &= cs
+    case line[thiscs.a]
+    of '&': s &= "&amp;"
+    of '<': s &= "&lt;"
+    of '>': s &= "&gt;"
+    else: s &= line.toOpenArray(thiscs.a, thiscs.b)
   if inU: s &= "</u>"
   if inB: s &= "</b>"
   s.toStr()
