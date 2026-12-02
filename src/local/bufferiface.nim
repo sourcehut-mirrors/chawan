@@ -69,7 +69,7 @@ type
     bcWindowChange = "windowChange"
 
   HoverType* = enum
-    htTitle, htLink, htImage, htCachedImage
+    htLink, htTitle, htImage, htCachedImage
 
   UpdateHoverResult* = seq[tuple[t: HoverType, s: Str]]
 

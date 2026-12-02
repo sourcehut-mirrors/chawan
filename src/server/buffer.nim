@@ -616,8 +616,8 @@ proc processData(bc: BufferContext; iq: openArray[uint8]): bool =
   true
 
 const HoverFun = [
-  htTitle: getTitleAttr,
   htLink: getClickHover,
+  htTitle: getTitleAttr,
   htImage: getImageHover,
   htCachedImage: getCachedImageHover
 ]
