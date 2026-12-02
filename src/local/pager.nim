@@ -1935,6 +1935,15 @@ proc setupSignals(pager: Pager): PosixStream =
         sigintCaught = true
     let n = if sig == SIGCHLD: 1u8 elif sig == SIGHUP: 2u8 else: 0u8
     discard gwriter.write([n])
+    if sig == SIGHUP:
+      # We have blocked SIGHUP from killing us, but it may well be that we
+      # got into this situation because we froze and the user yanked the
+      # terminal together with us.
+      # To ensure halfway sensible operation in this case, we queue
+      # a SIGALRM which will murder the process after 10 seconds.
+      # This should give more than enough time for us to quit correctly
+      # (or not, but what can you do).
+      discard alarm(10)
   let reader = newPosixStream(pipefd[0])
   reader.setCloseOnExec()
   reader.setBlocking(false)
