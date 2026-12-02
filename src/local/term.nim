@@ -692,6 +692,9 @@ proc write(term: Terminal; c: char): Opt[void] =
 proc write(term: Terminal; buf: Growbuf): Opt[void] =
   term.write(buf.toOpenArray())
 
+proc write(term: Terminal; s: Str): Opt[void] =
+  term.write(s.toOpenArray())
+
 proc readCharSync(term: Terminal): Opt[char] =
   if term.ibufn == term.ibufLen:
     term.ibufn = 0
@@ -1458,29 +1461,34 @@ proc correctContrast(term: Terminal; bgcolor, fgcolor: CellColor): CellColor =
       chaAssert false
   return cfgcolor
 
-proc writeColorSGR(term: Terminal; c: CellColor; bgmod: uint8): Opt[void] =
-  var res = initGrowbuf(CSI)
+proc writeColorSGR(term: Terminal; c: CellColor; bgmod: uint8;
+    first: var bool): Opt[void] =
+  if first:
+    ?term.write(CSI)
+  else:
+    ?term.write(';')
+  first = false
   case c.t
   of ctNone:
-    res &= 39 + bgmod
+    term.write((39 + bgmod).toStr())
   of ctANSI:
     let n = uint8(c.ansi)
-    if n < 16:
-      if n < 8:
-        res &= 30 + bgmod + n
-      else:
-        res &= 82 + bgmod + n
+    if n < 8:
+      term.write((30 + bgmod + n).toStr())
+    elif n < 16:
+      term.write((82 + bgmod + n).toStr())
+    elif term.termType in {ttYaft, ttXst, ttVertigo}:
+      term.write(initGrowbufM(38 + bgmod, ";5;", n))
     else:
-      res.addM(38 + bgmod, ";5;", n)
+      term.write(initGrowbufM(38 + bgmod, ":5:", n))
   of ctRGB:
     let rgb = c.rgb
-    # Ideally, the last two semis would be colons, as that is
-    # backwards-compatible with terminals that do not support RGB colors.
-    # Unfortunately, konsole & vte only support the backwards-incompatible
-    # variant, and both pretend to be XTerm, so we must keep sending semis.
-    res.addM(38 + bgmod, ";2;", rgb.r, ';', rgb.g, ';', rgb.b)
-  res &= 'm'
-  term.write(res)
+    if term.termType in {ttYaft, ttXst, ttVertigo}:
+      term.write(initGrowbufM(38 + bgmod, ";2;", rgb.r, ';', rgb.g, ';',
+        rgb.b))
+    else:
+      term.write(initGrowbufM(38 + bgmod, ":2:", rgb.r, ':', rgb.g, ':',
+        rgb.b))
 
 # If needed, quantize colors based on the color mode, and correct their
 # contrast.
@@ -1512,17 +1520,18 @@ proc reduceFormat*(term: Terminal; format: Format): Format =
   let flags = format.flags * term.formatMode
   return initFormat(bgcolor, fgcolor, flags)
 
-const FormatCodes: array[FormatFlag, tuple[s, e: string]] = [
-  ffBold: ("1", "22"),
-  ffItalic: ("3", "23"),
-  ffUnderline: ("4", "24"),
-  ffReverse: ("7", "27"),
-  ffStrike: ("9", "29"),
-  ffOverline: ("53", "55"),
-  ffBlink: ("5", "25"),
+const FormatCodes: array[FormatFlag, tuple[s, e: Str]] = [
+  ffBold: (str("1"), str("22")),
+  ffItalic: (str("3"), str("23")),
+  ffUnderline: (str("4"), str("24")),
+  ffReverse: (str("7"), str("27")),
+  ffStrike: (str("9"), str("29")),
+  ffOverline: (str("53"), str("55")),
+  ffBlink: (str("5"), str("25")),
 ]
 
 proc processFormat*(term: Terminal; cellf: Format): Opt[void] =
+  var first = true
   let fgcolor = cellf.fgcolor
   let bgcolor = cellf.bgcolor
   let flags = cellf.flags
@@ -1541,22 +1550,23 @@ proc processFormat*(term: Terminal; cellf: Format): Opt[void] =
     else:
       let flagsUnset = oldFlags - flags
       let flagsSet = flags - oldFlags
-      var first = true
-      const DivMap = [false: ";", true: CSI]
       for flag in FormatFlag:
+        if flag in flagsUnset or flag in flagsSet:
+          if first:
+            ?term.write(CSI)
+          else:
+            ?term.write(';')
+          first = false
         if flag in flagsUnset:
-          ?term.write(DivMap[first])
           ?term.write(FormatCodes[flag].e)
-          first = false
         elif flag in flagsSet:
-          ?term.write(DivMap[first])
           ?term.write(FormatCodes[flag].s)
-          first = false
-      ?term.write('m')
   if fgcolor != oldFgcolor:
-    ?term.writeColorSGR(fgcolor, bgmod = 0)
+    ?term.writeColorSGR(fgcolor, bgmod = 0, first)
   if bgcolor != oldBgcolor:
-    ?term.writeColorSGR(bgcolor, bgmod = 10)
+    ?term.writeColorSGR(bgcolor, bgmod = 10, first)
+  if not first:
+    ?term.write('m')
   term.frame.format = cellf
   ok()
 

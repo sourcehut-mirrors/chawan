@@ -95,6 +95,7 @@ proc add*(dst: var Growbuf; src: Str)
 proc add*(dst: var Growbuf; src: openArray[char])
 proc add*(dst: var Growbuf; src: Growbuf)
 proc add*(dst: var Growbuf; c: char)
+proc add*(dst: var Growbuf; u: uint8)
 proc add*(dst: var Growbuf; n: int32)
 proc add*(dst: var Growbuf; n: uint32)
 proc add*(dst: var Growbuf; n: int64)
@@ -751,6 +752,11 @@ proc setLen*(dst: var Str; len: int) =
   var buf = initGrowbufSink(move(dst), len)
   buf.setLen(len)
   dst = buf.toStr()
+
+proc toStr*(n: uint8): Str =
+  var buf = initGrowbuf()
+  buf &= n
+  buf.toStr()
 
 proc toStr*(n: int32): Str =
   var buf = initGrowbuf()
