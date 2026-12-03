@@ -48,7 +48,7 @@ type
 
 proc getSGRParam(state: State; i: var int; colon: var bool): Opt[uint8] =
   if i >= state.ansiParams.len:
-    return err()
+    return ok(0)
   let j = i
   while i < state.ansiParams.len:
     let c = state.ansiParams[i]
@@ -56,6 +56,9 @@ proc getSGRParam(state: State; i: var int; colon: var bool): Opt[uint8] =
       colon = c == ':'
       break
     inc i
+  if i == j:
+    inc i
+    return ok(0)
   let u = ?parseUInt8(state.ansiParams.toOpenArray(j, i - 1),
     allowSign = false)
   if i < state.ansiParams.len:
@@ -73,14 +76,24 @@ proc setColor(format: var Format; c: CellColor; isfg: bool) =
     format.bgcolor = c
 
 proc parseSGRDefColor(state: State; format: var Format;
-    i: var int; isfg: bool): Opt[void] =
+    i: var int; isfg, colon: bool): Opt[void] =
   let u = ?state.getSGRParam(i)
   if u == 2:
     let param0 = ?state.getSGRParam(i)
     if i < state.ansiParams.len:
-      let r = param0
-      let g = ?state.getSGRParam(i)
-      let b = ?state.getSGRParam(i)
+      var r = param0
+      var g = ?state.getSGRParam(i)
+      var colon3 = false
+      var b = ?state.getSGRParam(i, colon3)
+      if colon and colon3:
+        # ISO-8613-6 specifies the format to be
+        #   38 : 2 : <color-space> : red : green : blue
+        # however, many terminals accept
+        #   38 : 2 : red : green : blue
+        # as well.  So we accommodate for both.
+        r = g
+        g = b
+        b = ?state.getSGRParam(i)
       format.setColor(cellColor(rgb(r, g, b)), isfg)
     else:
       format.setColor(cellColor(gray(param0)), isfg)
@@ -92,17 +105,17 @@ proc parseSGRDefColor(state: State; format: var Format;
   ok()
 
 proc parseSGRColor(state: State; format: var Format;
-    i: var int; u: uint8): Opt[void] =
+    i: var int; u: uint8; colon: bool): Opt[void] =
   if u in 30u8..37u8:
     format.fgcolor = cellColor(ANSIColor(u - 30))
   elif u == 38:
-    return state.parseSGRDefColor(format, i, isfg = true)
+    return state.parseSGRDefColor(format, i, isfg = true, colon)
   elif u == 39:
     format.fgcolor = defaultColor
   elif u in 40u8..47u8:
     format.bgcolor = cellColor(ANSIColor(u - 40))
   elif u == 48:
-    return state.parseSGRDefColor(format, i, isfg = false)
+    return state.parseSGRDefColor(format, i, isfg = false, colon)
   elif u == 49:
     format.bgcolor = defaultColor
   elif u in 90u8..97u8:
@@ -140,7 +153,7 @@ proc parseSGRAspect(state: State; format: var Format;
     format = Format()
     return ok()
   else:
-    return state.parseSGRColor(format, i, u)
+    return state.parseSGRColor(format, i, u, colon)
 
 proc parseSGR(state: State; format: var Format) =
   if state.ansiParams.len == 0:
@@ -149,7 +162,13 @@ proc parseSGR(state: State; format: var Format) =
     var i = 0
     while i < state.ansiParams.len:
       if state.parseSGRAspect(format, i).isErr:
-        break
+        # colon-separated SGR colors might not have consumed the entire
+        # parameter, so skip until the next comma
+        if i > 0 and i - 1 < state.ansiParams.len and
+            state.ansiParams[i - 1] != ';':
+          while i < state.ansiParams.len and state.ansiParams[i] != ';':
+            inc i
+          inc i
 
 proc parseControlFunction(state: var State; format: var Format; f: char) =
   if f == 'm':
