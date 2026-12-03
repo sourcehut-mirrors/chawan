@@ -67,7 +67,7 @@ type
 
   URLSearchParamsIterator = JSRef[URLSearchParamsIteratorObj]
 
-  URLSearchParamsIteratorObj* = object
+  URLSearchParamsIteratorObj = object
     t: SearchIteratorType
     params: URLSearchParams
     i: int
