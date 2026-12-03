@@ -371,6 +371,39 @@ of the root element\(cqs margin box.
 This breaks on pages that overflow it (e.g.
 by setting \f[CR]height: 100%\f[R] on the root element), so it will be
 moved to the bottom of its overflow box in the future.
+.SS Color quantization
+CSS allows specifying various color spaces that are significantly more
+broad than what terminals accept.
+We deal with this as follows:
+.IP "1." 3
+Colors are parsed into a CSSColor.
+This data structure supports RGBA, oklab (with alpha), and
+\f[CR]\-cha\-ansi\f[R] colors (see above).
+Oklab must be stored as\-is so that we don\(cqt lose too much
+information in \f[CR]from()\f[R] expressions.
+.IP "2." 3
+Upon rendering, the CSSColor is collapsed into a CellColor, which
+supports RGB and \f[CR]\-cha\-ansi\f[R] colors.
+Alpha blending is performed here.
+.IP "3." 3
+Finally, when printing to the terminal, the color is approximated as per
+the \f[CR]display.color\-mode\f[R] config option:
+.RS 4
+.IP \(bu 2
+In monochrome mode, it is discarded.
+.IP \(bu 2
+In \(lqansi\(rq mode, the color with the nearest euclidean distance is
+used.
+(This may result in text where the foreground is identical to the
+background, but that is rectified by color contrast correction.)
+.IP \(bu 2
+In \(lqeight\-bit\(rq mode, the color is approximated by the most
+similar indexed color in the default XTerm color cube.
+Note that in principle, these colors can be adjusted by the user, but
+Chawan assumes they aren\(cqt.
+.IP \(bu 2
+In \(lqtrue\-color\(rq mode, the color is displayed as is.
+.RE
 .SS Color correction
 Some authors only specify one of the foreground or the background color,
 assuming a black\-on\-white canvas.

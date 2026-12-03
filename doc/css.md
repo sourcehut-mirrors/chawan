@@ -278,6 +278,30 @@ root element's margin box.  This breaks on pages that overflow it (e.g.
 by setting `height: 100%` on the root element), so it will be moved to
 the bottom of its overflow box in the future.
 
+### Color quantization
+
+CSS allows specifying various color spaces that are significantly more
+broad than what terminals accept.  We deal with this as follows:
+
+1. Colors are parsed into a CSSColor.  This data structure supports RGBA,
+   oklab (with alpha), and `-cha-ansi` colors (see above).  Oklab must
+   be stored as-is so that we don't lose too much information in
+   `from()` expressions.
+2. Upon rendering, the CSSColor is collapsed into a CellColor, which
+   supports RGB and `-cha-ansi` colors.  Alpha blending is performed here.
+3. Finally, when printing to the terminal, the color is approximated
+   as per the `display.color-mode` config option:
+	* In monochrome mode, it is discarded.
+	* In "ansi" mode, the color with the nearest euclidean distance
+	  is used.  (This may result in text where the foreground is
+	  identical to the background, but that is rectified by color
+	  contrast correction.)
+	* In "eight-bit" mode, the color is approximated by the most
+	  similar indexed color in the default XTerm color cube.  Note
+	  that in principle, these colors can be adjusted by the user,
+	  but Chawan assumes they aren't.
+	* In "true-color" mode, the color is displayed as is.
+
 ### Color correction
 
 Some authors only specify one of the foreground or the background color,

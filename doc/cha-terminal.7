@@ -76,6 +76,46 @@ support, and this may result in strange artifacts when no alt screen is
 used.
 On affected terminals that set TERM correctly, the APC sequence is not
 sent.
+.SS Colors
+Chawan has four color modes: monochrome, \(lqansi\(rq,
+\(lqeight\-bit\(rq (indexed color), and \(lqtrue\-color\(rq.
+By default (\(lqauto\(rq) we select the best color mode supported by the
+terminal (and monochrome in dump mode).
+See \f[B]cha\-config\f[R]\(cqs \f[I]Display\f[R] section for how to
+override this.
+.PP
+The \(lqansi\(rq mode is in fact a combination of the eight ECMA\-48
+colors and the eight additional aixterm colors.
+Accordingly, it may get split into \(lqecma\(rq and \(lqaixterm\(rq in
+the future.
+.PP
+Indexed color (\(lqeight\-bit\(rq) assumes 232 additional color
+registers over \(lqansi\(rq, configured according to XTerm\(cqs
+defaults.
+It is selected using the \f[CR]CSI [ 38 : 5 : <index> m\f[R] SGR
+sequence.
+.PP
+Finally, \(lqtrue\-color\(rq supports 24\-bit RGB colors, selected using
+the
+\f[CR]CSI [ 38 : 2 : <color\-space> : <red> : <green> : <blue> m\f[R]
+SGR sequence.
+(The color space parameter is always empty.)
+.PP
+There is a quirk in \(lqeight\-bit\(rq and \(lqtrue\-color\(rq:
+historically it was implemented using semicolons, that is:
+\f[CR]CSI [ 38 ; 5 ; <index> m\f[R] and
+\f[CR]CSI [ 38 ; 2 ; <red> ; <green> ; <blue> m\f[R], but unfortunately,
+this is that it\(cqs not backwards\-compatible.
+When consumed by a terminal that does not support these sequences, it
+will misinterpret e.g.\ a red component of 1 as the bold SGR attribute.
+.PP
+Hence, Chawan emits such sequences as according to the ISO\-8613\-6
+standard (using colons + an empty color space parameter) when possible,
+falling back to the old XTerm/Konsole sequences on terminals that are
+known to only support those.
+.PP
+For details on how CSS colors are approximated by these modes, see
+\f[B]cha\-css\f[R](7)\(cqs \f[I]Color quantization\f[R] section.
 .SS Clipboard
 Some terminals support sequences to override the clipboard.
 Chawan differentiates between three tiers:

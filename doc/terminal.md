@@ -60,6 +60,41 @@ Some terminals bleed the APC sequence used to recognize kitty image support,
 and this may result in strange artifacts when no alt screen is used.  On
 affected terminals that set TERM correctly, the APC sequence is not sent.
 
+## Colors
+
+Chawan has four color modes: monochrome, "ansi", "eight-bit" (indexed
+color), and "true-color".  By default ("auto") we select the best color
+mode supported by the terminal (and monochrome in dump mode).  See
+[**cha-config**](config.md#display)'s *Display* section for how to
+override this.
+
+The "ansi" mode is in fact a combination of the eight ECMA-48 colors and
+the eight additional aixterm colors.  Accordingly, it may get split into
+"ecma" and "aixterm" in the future.
+
+Indexed color ("eight-bit") assumes 232 additional color registers over
+"ansi", configured according to XTerm's defaults.  It is selected using
+the `CSI [ 38 : 5 : <index> m` SGR sequence.
+
+Finally, "true-color" supports 24-bit RGB colors, selected using the
+`CSI [ 38 : 2 : <color-space> : <red> : <green> : <blue> m` SGR sequence.
+(The color space parameter is always empty.)
+
+There is a quirk in "eight-bit" and "true-color": historically it was
+implemented using semicolons, that is: `CSI [ 38 ; 5 ; <index> m` and
+`CSI [ 38 ; 2 ; <red> ; <green> ; <blue> m`, but unfortunately, this is
+that it's not backwards-compatible.  When consumed by a terminal that
+does not support these sequences, it will misinterpret e.g. a red
+component of 1 as the bold SGR attribute.
+
+Hence, Chawan emits such sequences as according to the ISO-8613-6 standard
+(using colons + an empty color space parameter) when possible, falling
+back to the old XTerm/Konsole sequences on terminals that are known to
+only support those.
+
+For details on how CSS colors are approximated by these modes, see
+[**cha-css**](css.md#color-quantization)(7)'s *Color quantization* section.
+
 ## Clipboard
 
 Some terminals support sequences to override the clipboard.  Chawan

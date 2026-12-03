@@ -128,6 +128,7 @@ type
     tfFlowControl # uses XON/XOFF flow control (usually hardware terminals)
     tfScroll # supports VT100-style scroll (with scroll area)
     tfFastScroll # has SD/SU control sequences
+    tfLegacyColorSGR # color SGR accepts semis instead of colons for params
 
   Termdesc = set[TermdescFlag]
 
@@ -371,7 +372,7 @@ const TermdescMap = [
   ttAlacritty: XtermCompatible + TrueColorFlag,
   ttContour: XtermCompatible,
   ttDvtm: {tfAltScreen, tfBleedsAPC, tfBracketedPaste} + AnsiColorFlag,
-  ttEat: XtermCompatible + TrueColorFlag,
+  ttEat: XtermCompatible + {tfLegacyColorSGR} + TrueColorFlag,
   # eterm bleeds titles.
   ttEterm: {tfXtermQuery, tfBracketedPaste, tfScroll} + AnsiColorFlag,
   ttFbterm: {tfXtermQuery, tfBracketedPaste} + AnsiColorFlag,
@@ -399,7 +400,7 @@ const TermdescMap = [
   # screen does true color, but only if you explicitly enable it.
   # The alt screen is also opt-in.
   ttScreen: XtermCompatible - {tfAltScreen} + EightBitColorFlag,
-  ttSt: XtermCompatible + TrueColorFlag,
+  ttSt: XtermCompatible + {tfLegacyColorSGR} + TrueColorFlag,
   # SyncTERM supports Sixel, but it doesn't have private color registers
   # so we omit it.
   ttSyncterm: XtermCompatible + TrueColorFlag + {tfMargin},
@@ -410,8 +411,8 @@ const TermdescMap = [
   # just takes the nearest color of the 256 registers and replaces it
   # with the direct color given.  I don't think this is much worse than
   # our basic quantization for 256 colors, so we use it anyway.
-  ttUrxvt: XtermCompatible + {tfBleedsAPC} + TrueColorFlag,
-  ttVertigo: XtermCompatible + TrueColorFlag,
+  ttUrxvt: XtermCompatible + {tfBleedsAPC, tfLegacyColorSGR} + TrueColorFlag,
+  ttVertigo: XtermCompatible + {tfLegacyColorSGR} + TrueColorFlag,
   ttVt100: Vt100Compatible,
   ttVt100Nav: Vt100Compatible,
   ttVt420: Vt100Compatible + {tfFastScroll},
@@ -419,11 +420,15 @@ const TermdescMap = [
   ttVte: XtermCompatible + TrueColorFlag,
   ttWezterm: XtermCompatible,
   ttWterm: XtermCompatible + TrueColorFlag,
-  ttXst: XtermCompatible + TrueColorFlag,
-  ttXterm: XtermCompatible,
+  ttXst: XtermCompatible + {tfLegacyColorSGR} + TrueColorFlag,
+  # In fact, XTerm supports ISO true color, but many wannabe XTerms that
+  # set their TERM to xterm don't.  So what we do is we set the broken
+  # flag here, and then unset it when XTerm responds to the RGB termcap
+  # query.
+  ttXterm: XtermCompatible + {tfLegacyColorSGR},
   # yaft supports Sixel, but can't tell us so in DA1.
   ttYaft: XtermCompatible + {tfSixel, tfBleedsAPC} -
-    {tfAltScreen, tfFastScroll},
+    {tfAltScreen, tfFastScroll, tfLegacyColorSGR},
   # zellij advertises Sixel, but it's completely broken.
   ttZellij: XtermCompatible + TrueColorFlag,
 ]
@@ -1164,6 +1169,10 @@ proc parseDCS1PlusR(term: Terminal; c: char): EscParseChunkResult =
       term.config{"colorMode"}.isNone and
       term.attrs.colorMode != cmTrueColor:
     term.attrs.colorMode = cmTrueColor
+    # If we got a response, this is probably a real XTerm (or at least a
+    # sufficiently advanced clone that supports the correct ISO true color
+    # SGR.)
+    term.desc.excl(tfLegacyColorSGR)
     return eprWindowChange
   eprNone
 
@@ -1388,7 +1397,7 @@ proc getRGB(term: Terminal; a: CellColor; termDefault: RGBColor): RGBColor =
   of ctRGB:
     return a.rgb
 
-# Use euclidian distance to quantize RGB colors.
+# Use euclidean distance to quantize RGB colors.
 proc approximateANSIColor(term: Terminal; rgb, termDefault: RGBColor):
     CellColor =
   var a = 0
@@ -1477,17 +1486,17 @@ proc writeColorSGR(term: Terminal; c: CellColor; bgmod: uint8;
       term.write((30 + bgmod + n).toStr())
     elif n < 16:
       term.write((82 + bgmod + n).toStr())
-    elif term.termType in {ttYaft, ttXst, ttVertigo}:
+    elif tfLegacyColorSGR in term.desc:
       term.write(initGrowbufM(38 + bgmod, ";5;", n))
     else:
       term.write(initGrowbufM(38 + bgmod, ":5:", n))
   of ctRGB:
     let rgb = c.rgb
-    if term.termType in {ttYaft, ttXst, ttVertigo}:
+    if tfLegacyColorSGR in term.desc:
       term.write(initGrowbufM(38 + bgmod, ";2;", rgb.r, ';', rgb.g, ';',
         rgb.b))
     else:
-      term.write(initGrowbufM(38 + bgmod, ":2:", rgb.r, ':', rgb.g, ':',
+      term.write(initGrowbufM(38 + bgmod, ":2::", rgb.r, ':', rgb.g, ':',
         rgb.b))
 
 # If needed, quantize colors based on the color mode, and correct their

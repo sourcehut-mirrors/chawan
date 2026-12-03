@@ -574,6 +574,9 @@ color-mode = "auto"
   for black on white, "ansi" for eight ANSI plus eight aixterm colors,
   "eight-bit" for 256-color mode, and "true-color" for 24-bit colors.
 
+  See [**cha-terminal**](terminal.md#colors)(7)'s *Colors* section for an
+  elaboration on how the various color modes work.
+
 format-mode = "auto"
 : **"auto"** / **["bold", "italic", "underline", "reverse", "strike",
   "overline", "blink"]**
