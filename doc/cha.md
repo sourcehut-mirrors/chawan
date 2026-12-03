@@ -81,10 +81,15 @@ subsequent space.  For example, **\-obuffer.images=true** is valid.
   However, this may stop working in future versions if *images* is added to
   another section, so it shouldn't be relied upon in scripts.
 
-**\-r**, **\-\-run** *script*/*file*
+**\-r**, **\-\-run** *file*
 
-: Execute the string provided as a JS script, or execute the supplied JS
-  file.  If the file ends in .mjs, it is executed as an ES module.
+: Execute the supplied JS file as an EcmaScript module, then exit.
+  (The browser runs headlessly until all timeouts etc. finish.)
+
+**\-e**, **\-\-eval** *expr*
+
+: Like **\-r**, but evaluates the passed string directly instead of
+  loading a file.
 
 **\-v**, **\-\-version**
 

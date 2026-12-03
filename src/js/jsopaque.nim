@@ -2,6 +2,7 @@
 
 import std/algorithm
 
+import io/chafile
 import js/constcharp
 import js/jstypes
 import js/quickjs
@@ -147,6 +148,8 @@ type
     inMicrotaskCheckpoint*: bool
     inScript*: bool
     logExceptionCb*: proc(ctx: JSContext) {.nimcall, raises: [].}
+    unhandledPromises*: seq[tuple[promise, reason: JSValueTraced]]
+    filterReason*: JSObject # reason to filter (for quit() in pager)
     when defined(debug):
       marking*: bool
 
@@ -341,5 +344,19 @@ proc cleanUpCallback*(rt: JSRuntime; prevInScript: bool) =
 
 proc hasTasksOrJobs*(rt: JSRuntime): bool =
   JS_IsJobPending(rt) != 0 or rt.getOpaque().tasksHead != nil
+
+proc writeToFile(opaque: pointer; buf: cstringConst; len: csize_t) {.cdecl.} =
+  discard cast[ChaFile](opaque).write(cstring(buf).toOpenArray(0, int(len) - 1))
+
+proc logPromises*(ctx: JSContext; f: ChaFile) =
+  let rtOpaque = JS_GetRuntime(ctx).getOpaque()
+  for it in rtOpaque.unhandledPromises:
+    if JS_IsObject(it.reason.vc) and
+        JS_VALUE_GET_PTR(it.reason.vc) == cast[pointer](rtOpaque.filterReason):
+      continue
+    discard f.write("Unhandled promise rejection: ")
+    JS_PrintValue(ctx, writeToFile, cast[pointer](f), it.reason.vc, nil)
+    discard f.writeLine()
+  discard f.flush()
 
 {.pop.} # raises

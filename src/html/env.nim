@@ -992,21 +992,18 @@ proc loadJSModule(ctx: JSContext; moduleName: cstringConst; opaque: pointer):
 
 proc rejectionHandler(ctx: JSContext; promise, reason: JSValueConst;
     isHandled: JS_BOOL; opaque: pointer) {.cdecl.} =
+  let rtOpaque = JS_GetRuntime(ctx).getOpaque()
   if isHandled == 0:
-    let window = ctx.getGlobal()
-    var buf = initGrowbuf()
-    var s: Str
-    if fromJS(ctx, reason, s).isOk:
-      buf.addM(s, '\n')
-    var ss: Str
-    if ctx.fromJSGetProp(reason, "stack", ss).isOk:
-      buf &= ss
-    if window.document != nil:
-      window.console.error(str("Unhandled promise in document"),
-        window.document.url.toStr(), buf.toStr())
-    else:
-      window.console.error(str("(Unhandled promise)"), buf.toStr())
-    window.console.flush()
+    rtOpaque.unhandledPromises.add((ctx.dupTrace(promise), ctx.dupTrace(reason)))
+  else:
+    var i = 0
+    while i < rtOpaque.unhandledPromises.len:
+      let it = rtOpaque.unhandledPromises[i].promise.vc
+      if JS_SameValue(ctx, it, promise) != 0:
+        break
+      inc i
+    if i < rtOpaque.unhandledPromises.len:
+      rtOpaque.unhandledPromises.del(i)
 
 proc windowPropsGetOwnProperty(ctx: JSContext; desc: ptr JSPropertyDescriptor;
     this: JSValueConst; prop: JSAtom): cint {.cdecl.} =

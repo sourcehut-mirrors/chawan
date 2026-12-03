@@ -14,6 +14,7 @@ import io/chafile
 import io/console
 import io/dynstream
 import io/poll
+import js/constcharp
 import js/fromjs
 import js/jsbind
 import js/jsopaque
@@ -84,7 +85,8 @@ Options:
     -d, --dump                 Print page to stdout
     -h, --help                 Print this usage message
     -o, --opt <config>         Pass config options (e.g. -o buffer.images=true)
-    -r, --run <script/file>    Run passed script or file
+    -e, --eval <expr>          Evaluate passed JS expression
+    -r, --run <file>           Run passed file as ES module
     -v, --version              Print version information
     -C, --config <file>        Override config path
     -I, --input-charset <enc>  Specify document charset
@@ -110,6 +112,7 @@ type ParamParseContext = object
   contentType: Str
   charset: Charset
   visual: bool
+  eval: JSValueTraced
   opts: seq[Str]
   stylesheet: Str
   ctx: JSContext
@@ -189,8 +192,30 @@ proc parseOpt(ppc: var ParamParseContext) =
   ppc.opts.add(ppc.getNext())
 
 proc parseRun(ppc: var ParamParseContext) =
-  let script = dqEscape(ppc.getNext())
-  ppc.opts.add(initStrM("start.startup-script = \"\"\"", script, "\"\"\""))
+  if not JS_IsUninitialized(ppc.eval.vc):
+    die("only one -r/-e switch allowed")
+  let relativePath = ppc.getNext()
+  let res = ChaPath(relativePath).unquote(chaos.getcwd())
+  if res.isErr:
+    die2(res.error)
+  let absolutePath = res.get
+  var src: Str
+  if chafile.readFile(absolutePath, src).isErr:
+    die("failed to read script")
+  let obj = ppc.ctx.compileModule(src, absolutePath.toCString())
+  if JS_IsException(obj.vc):
+    die2(ppc.ctx.getExceptionMsg())
+  ppc.eval = trace(obj)
+  ppc.opts.add(str("start.headless = true"))
+
+proc parseEval(ppc: var ParamParseContext) =
+  if not JS_IsUninitialized(ppc.eval.vc):
+    die("only one -r/-e switch allowed")
+  let src = ppc.getNext()
+  let obj = ppc.ctx.compileModule(src, "<eval>")
+  if JS_IsException(obj.vc):
+    die2(ppc.ctx.getExceptionMsg())
+  ppc.eval = trace(obj)
   ppc.opts.add(str("start.headless = true"))
 
 type ParamKey = enum
@@ -206,6 +231,7 @@ type ParamKey = enum
   pkHelp = "help"
   pkOpt = "opt"
   pkRun = "run"
+  pkEval = "eval"
   pkVersion = "version"
 
 proc parseKey(ppc: var ParamParseContext; key: ParamKey) =
@@ -221,6 +247,7 @@ proc parseKey(ppc: var ParamParseContext; key: ParamKey) =
   of pkHelp: help(0)
   of pkOpt: ppc.parseOpt()
   of pkRun: ppc.parseRun()
+  of pkEval: ppc.parseEval()
   of pkVersion: version()
   else: help(1)
 
@@ -262,6 +289,7 @@ proc parse(ppc: var ParamParseContext): Opt[void] =
           of 'h': pkHelp
           of 'o': pkOpt
           of 'r': pkRun
+          of 'e': pkEval
           of 'v': pkVersion
           else: pkUnknown
           ppc.parseKey(key)
@@ -421,7 +449,7 @@ proc main2(ctx: JSContext; loaderSockVec: array[2, cint]; pagerPid: int;
   if urandom == nil:
     die("failed to open /dev/urandom")
   urandom.setCloseOnExec()
-  var ppc = ParamParseContext(ctx: ctx, i: 1)
+  var ppc = ParamParseContext(ctx: ctx, i: 1, eval: trace(JS_UNINITIALIZED))
   if ppc.parse().isErr:
     die2(ctx.getExceptionMsg())
   let loaderControl = newPosixStream(loaderSockVec[0])
@@ -464,13 +492,51 @@ proc main2(ctx: JSContext; loaderSockVec: array[2, cint]; pagerPid: int;
       discard chaos.signal(SIGINT, chaos.SIG_DFL);
       discard kill(getpid(), SIGINT)
   ctx.setupStartupScript()
-  let pager = newPager(config, forkserver, ctx, warnings, loader, loaderPid,
-    client.console, addr client.timeouts)
+  let pager = newPager(config, forkserver, ctx, warnings, move(ppc.eval),
+    loader, loaderPid, client.console, addr client.timeouts)
   if pager == nil:
     die("failed to create pager")
   client.settings.attrsp = addr pager.term.attrs
   client.settings.scriptAttrsp = addr pager.term.attrs
   return pager.run(ctx, ppc.pages, ppc.contentType, ppc.charset, history)
+
+proc normalizeModuleName(ctx: JSContext; baseName, name: cstringConst;
+    opaque: pointer): cstring {.cdecl.} =
+  let moduleName = cstring(name).toStr()
+  let res = if cstring(baseName) == "<startup-script>":
+    ChaPath(moduleName).unquote(getEnvEmpty("CHA_DIR"))
+  else:
+    ChaPath(moduleName).unquote(chaos.getcwd())
+  if res.isErr:
+    JS_ThrowTypeError(ctx, "%s", res.error)
+    return nil
+  let name = res.get
+  var s = cast[cstring](js_malloc(ctx, csize_t(name.len + 1)))
+  if s == nil:
+    return nil
+  chaArrayCopy(s.toOpenArray(0, name.len - 1), name.toOpenArray())
+  s[name.len] = '\0'
+  return s
+
+proc loadJSModule(ctx: JSContext; moduleName: cstringConst; opaque: pointer):
+    JSModuleDef {.cdecl.} =
+  #TODO module map
+  var source: Str
+  if chafile.readFile(cstring(moduleName), source).isOk:
+    let funcVal = trace(compileModule(ctx, source, cstring(moduleName)))
+    if JS_IsException(funcVal):
+      return nil
+    if ctx.setImportMeta(funcVal.vc, false) == fjErr:
+      return nil
+    # it seems QJS treats the return value as a const
+    return cast[JSModuleDef](JS_VALUE_GET_PTR(funcVal.vc))
+  JS_ThrowTypeError(ctx, "failed to read file %s", moduleName)
+  return nil
+
+proc interruptHandler(rt: JSRuntime; opaque: pointer): cint {.cdecl.} =
+  let res = cint(term.sigintCaught)
+  term.sigintCaught = false
+  res
 
 proc main() =
   let rt = newGlobalJSRuntime()
@@ -486,8 +552,11 @@ proc main() =
   let forkserver = forkForkServer(loaderSockVec, pagerPid, rt)
   let ctx = rt.newJSContext()
   rt.getOpaque().logExceptionCb = logExceptionPager
+  JS_SetModuleLoaderFunc(rt, normalizeModuleName, loadJSModule, nil)
+  JS_SetInterruptHandler(rt, interruptHandler, nil)
   let code = main2(ctx, loaderSockVec, pagerPid, forkserver)
   deinitCAtomFactory()
+  ctx.logPromises(chaStderr)
   ctx.free()
   rt.free()
   quit(code)

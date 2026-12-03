@@ -372,7 +372,7 @@ for (const it of ["url", "hoverTitle", "hoverLink", "hoverImage", "cursorx",
 }
 
 /* private */
-Pager.prototype.init = function(pages, contentType, charset, history, pipe) {
+Pager.prototype.main = function(pages, contentType, charset, history, pipe) {
     globalThis.pager = this;
     try {
         config.initCommands();
@@ -390,7 +390,10 @@ Pager.prototype.init = function(pages, contentType, charset, history, pipe) {
     this.tab = this.tabHead = new Tab();
     this.commandMode = false;
     this.refreshAllowed = new Set();
-    this.runStartupScript();
+    (async () => {
+        await this.runStartupScript();
+        await this.runStartupScript2();
+    })();
     if (pipe) {
         this.loadSubmit("stream:-", {
             contentType: contentType || "text/x-ansi",

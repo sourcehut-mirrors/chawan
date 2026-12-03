@@ -755,8 +755,8 @@ proc evalCmdDecl(ctx: JSContext; s: Str): JSValue =
     return JS_UNDEFINED
   if AllChars - AsciiAlphaNumeric - {'_', '$', '.'} notin s and
       not s.startsWith("cmd."):
-    return ctx.compileScript(initStrM("cmd.", s), str("<command>"))
-  return ctx.compileScript(s, str("<command>"))
+    return ctx.compileScript(initStrM("cmd.", s), "<command>")
+  return ctx.compileScript(s, "<command>")
 
 proc forwardAction(ctx: JSContext; this: JSValueConst; argc: cint;
     argv: JSValueConstArray; magic: cint; funcData: JSValueArray): JSValue
@@ -1763,8 +1763,7 @@ proc parseRegex(cp: var ConfigParser; x: var Regex): Opt[void] =
 
 proc parseFunction(cp: var ConfigParser; x: var JSCallback): Opt[void] =
   ?cp.typeCheck(ttString)
-  let fun = cp.ctx.eval(move(cp.buf).toStr(), str("<config>"),
-    JS_EVAL_TYPE_GLOBAL)
+  let fun = cp.ctx.eval(move(cp.buf).toStr(), "<config>", JS_EVAL_TYPE_GLOBAL)
   if JS_IsException(fun.vc):
     return cp.err(cp.ctx.getExceptionMsg())
   if cp.ctx.fromJSFree(fun, x).isErr:
@@ -2014,7 +2013,8 @@ proc parseConfigValue(cp: var ConfigParser): Opt[void] =
     let ctx = cp.ctx
     let s = move(cp.buf).toStr()
     let fun = if s.len > 0:
-      let val = ctx.eval(s, initStrM('<', cp.key, '>'), JS_EVAL_TYPE_GLOBAL)
+      let fileName = initStrM('<', cp.key, '>')
+      let val = ctx.eval(s, fileName.toCString(), JS_EVAL_TYPE_GLOBAL)
       if JS_IsException(val.vc):
         return cp.err(ctx.getExceptionMsg())
       var x: JSCallback

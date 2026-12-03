@@ -107,6 +107,7 @@ type
     consoleCacheId: int
     consoleFile: Str
     alerts: seq[Str]
+    eval: JSValueTraced
     askCursor: int
     askPrompt: Str
     config: Config
@@ -196,31 +197,6 @@ proc showAlerts(pager: Pager) =
       pager.inputBuffer == "" and pager.precnum <= 0:
     pager.queueStatusUpdate()
 
-proc loadJSModule(ctx: JSContext; moduleName: cstringConst; opaque: pointer):
-    JSModuleDef {.cdecl.} =
-  #TODO module map
-  let moduleName = cstring(moduleName).toStr()
-  let res = ChaPath(moduleName).unquote(chaos.getcwd())
-  if res.isErr:
-    JS_ThrowTypeError(ctx, "invalid path %s", res.error.toCString())
-    return nil
-  var source: Str
-  if chafile.readFile(res.get, source).isOk:
-    let funcVal = trace(compileModule(ctx, source, moduleName))
-    if JS_IsException(funcVal):
-      return nil
-    if ctx.setImportMeta(funcVal.vc, false) == fjErr:
-      return nil
-    # it seems QJS treats the return value as a const
-    return cast[JSModuleDef](JS_VALUE_GET_PTR(funcVal.vc))
-  JS_ThrowTypeError(ctx, "failed to read file %s", res.get.toCString())
-  return nil
-
-proc interruptHandler(rt: JSRuntime; opaque: pointer): cint {.cdecl.} =
-  let res = cint(term.sigintCaught)
-  term.sigintCaught = false
-  res
-
 type CookieStreamOpaque {.final.} = ref object of RootObj
   pager: Pager
   buffer: Growbuf
@@ -282,10 +258,6 @@ proc initCookieStream(opaque: RootRef; response: Response) =
   response.onFinish = onFinishCookieStream
   pager.loader.resume(response)
 
-proc normalizeModuleName(ctx: JSContext; baseName, name: cstringConst;
-    opaque: pointer): cstring {.cdecl.} =
-  return js_strdup(ctx, name)
-
 proc loadMailcap(pager: Pager; mailcap: var Mailcap; path: Str) =
   let res = mailcap.parseMailcap(path)
   if res.isErr:
@@ -331,8 +303,8 @@ proc loadAutoMailcap(pager: Pager) =
   pager.autoMailcap.parseBuiltin(DefaultAutoMailcap)
 
 proc newPager*(config: Config; forkserver: ForkServer; ctx: JSContext;
-    alerts: sink seq[Str]; loader: FileLoader; loaderPid: int;
-    console: Console; timeouts: ptr TimeoutState): Pager =
+    alerts: sink seq[Str]; eval: sink JSValueTraced; loader: FileLoader;
+    loaderPid: int; console: Console; timeouts: ptr TimeoutState): Pager =
   let pager = jsNew PagerObj(
     config: config,
     forkserver: forkserver,
@@ -347,6 +319,7 @@ proc newPager*(config: Config; forkserver: ForkServer; ctx: JSContext;
     console: console,
     timeouts: timeouts,
     consoleLFSeen: true,
+    eval: eval,
   )
   if pager == nil:
     return Pager(nil)
@@ -363,9 +336,6 @@ proc newPager*(config: Config; forkserver: ForkServer; ctx: JSContext;
     return Pager(nil)
   pager.handleInput = traceCallback(handleInput)
   pager.showConsole = traceCallback(showConsole)
-  let rt = JS_GetRuntime(ctx)
-  JS_SetModuleLoaderFunc(rt, normalizeModuleName, loadJSModule, nil)
-  JS_SetInterruptHandler(rt, interruptHandler, nil)
   let request = newRequest(str("x-cha-cookie:stream"), internal = true)
   let cookieStreamOpaque = CookieStreamOpaque(pager: pager)
   pager.loader.fetch(request, initCookieStream, cookieStreamOpaque)
@@ -532,17 +502,12 @@ proc handleUserInput(pager: Pager; ctx: JSContext): JSValue =
 proc runInit(pager: Pager; ctx: JSContext; proto: JSObject;
     pages: openArray[JSValue]; contentType: Str; charset: Charset;
     history, pipe: bool): Opt[void] =
-  let pager = ?trace(ctx.toJS(pager))
+  let pager = ?ctx.toJSObj(pager)
   let pages = ?trace(ctx.newArrayFrom(pages))
-  let fun = ?trace(JS_GetPropertyStr(ctx, proto.value, cstringConst("init")))
-  if not JS_IsFunction(ctx, fun.vc):
-    JS_ThrowTypeError(ctx, "Pager#init is not a function")
-    return err()
-  let cb = traceCallback(fun.toJSValue())
   let contentType = ?trace(ctx.toJS(contentType))
   let charset = ?trace(ctx.toJS(charset))
-  discard ?trace(ctx.call(cb, pager.vc, pages.vc, contentType.vc, charset.vc,
-    ctx.toJSConst(history), ctx.toJSConst(pipe)))
+  discard ?trace(ctx.invoke(pager, ctx.getAtom(jstMain), pages.vc,
+    contentType.vc, charset.vc, ctx.toJSConst(history), ctx.toJSConst(pipe)))
   ok()
 
 # Note: this function does not work correctly if start < x of last written char
@@ -2247,7 +2212,7 @@ jsClassDef(Pager):
     if pager.consoleInit != nil:
       pager.consoleInit.flags.incl(bifTailOnLoad)
     pager.term.catchSigint()
-    let res = ctx.eval(s.asStr, str("<command>"),
+    let res = ctx.eval(s.asStr, "<command>",
       JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_BACKTRACE_BARRIER)
     pager.term.respectSigint()
     res
@@ -2257,6 +2222,12 @@ jsClassDef(Pager):
       jsfunc: "quit".} =
     pager.exitCode = int(code)
     JS_ThrowInternalError(ctx, "interrupted")
+    let ex = JS_GetException(ctx)
+    if JS_IsObject(ex.vc):
+      # do not log in promise rejection tracker
+      JS_GetRuntime(ctx).getOpaque().filterReason = ctx.dupTraceObj(ex.vc)
+    # JS_GetException unset current_exception so rethrow it
+    discard JS_Throw(ctx, ex)
     JS_SetUncatchableException(ctx, JS_BOOL(1))
     return JS_EXCEPTION
 
@@ -2284,20 +2255,18 @@ jsClassDef(Pager):
 
   # private
   proc runStartupScript(ctx: JSContext; pager: Pager): JSValue {.jsfunc.} =
+    if not JS_IsUninitialized(pager.eval.vc):
+      let fun = move(pager.eval)
+      pager.eval = trace(JS_UNINITIALIZED)
+      return ctx.evalFunction(fun.toJSValue()).toJSValue()
+    return JS_UNDEFINED
+
+  # private
+  proc runStartupScript2(ctx: JSContext; pager: Pager): JSValue {.jsfunc.} =
     if pager.config{"startupScript"} == "":
       return JS_UNDEFINED
-    let ps = newPosixStream(pager.config{"startupScript"})
-    let s = if ps != nil:
-      var x = ps.readAll()
-      ps.sclose()
-      move(x)
-    else:
-      pager.config{"startupScript"}
-    let flag = if pager.config{"startupScript"}.endsWith(".mjs"):
-      JS_EVAL_TYPE_MODULE
-    else:
-      JS_EVAL_TYPE_GLOBAL
-    return ctx.eval(s, pager.config{"startupScript"}, flag)
+    return ctx.eval(pager.config{"startupScript"}, "<startup-script>",
+      JS_EVAL_TYPE_MODULE or JS_EVAL_FLAG_BACKTRACE_BARRIER)
 
   # private
   proc drawBuffer(ctx: JSContext; pager: Pager; iface: BufferInterface):

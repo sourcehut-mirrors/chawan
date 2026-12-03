@@ -16,7 +16,7 @@ import utils/assert
 import utils/cowstr
 import utils/opt
 
-proc evalConvert(ctx: JSContext; code: Str; file = str("<input>");
+proc evalConvert(ctx: JSContext; code: Str; file = cstring("<input>");
     flags = JS_EVAL_TYPE_GLOBAL): Result[Str, Str] =
   let val = ctx.eval(code, file, flags)
   var res: Str
@@ -42,14 +42,14 @@ proc testErrorHandling() =
   let rt = newGlobalJSRuntime()
   let ctx = rt.newJSContext()
   const code = str("abcd")
-  let res = ctx.eval(code, str("<test>"))
+  let res = ctx.eval(code, "<test>")
   check JS_IsException(res.vc)
   const ex = """
 ReferenceError: 'abcd' is not defined
     at <eval> (<test>:1:1)
 """
   check ctx.getExceptionMsg() == ex
-  check evalConvert(ctx, code, str("<test>")).error == ex
+  check evalConvert(ctx, code, "<test>").error == ex
   JS_FreeValue(ctx, res)
   ctx.free()
   rt.free()
@@ -403,7 +403,7 @@ proc testJSDictUndefined() =
 proc subroutine(ctx: JSContext; val: JSValueConst) =
   var res: TestDict0
   chaAssert ctx.fromJS(val, res).isOk, ctx.getExceptionMsg()
-  discard ctx.eval(str("delete val.f"), str("<input>"))
+  discard ctx.eval(str("delete val.f"), "<input>")
   check res.a
   check res.b == 1
   check res.c == teB
@@ -421,7 +421,7 @@ const val = {
   f: { x: 1 }
 }
 val""")
-  let val = ctx.eval(code, str("<input>"))
+  let val = ctx.eval(code, "<input>")
   ctx.subroutine(val.vc)
   JS_FreeValue(ctx, val)
   ctx.free()

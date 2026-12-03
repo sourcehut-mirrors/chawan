@@ -54,6 +54,14 @@ Script Chawan runs on start\-up.
 Pages will not be loaded until this function exits.
 (Note however that asynchronous functions like setTimeout do not block
 loading.)
+The script must be embedded in the source file, but external scripts can
+be loaded from the config directory (\f[CR]$CHA_DIR\f[R]) too using
+\f[CR]import\f[R]:
+.IP
+.EX
+\f[B][start]\f[R]
+startup\-script = \(dqimport \(aqmy\-script.js\(aq\(dq
+.EE
 .RE
 .TP
 headless = false

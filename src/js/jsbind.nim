@@ -317,8 +317,10 @@ proc free*(rt: JSRuntime) =
   ## Free the JSRuntime `rt` and unset it as the global runtime.
   let rtOpaque = rt.getOpaque()
   rtOpaque.enumMap = @[]
+  rtOpaque.unhandledPromises = @[]
   rtOpaque.tasksHead = nil
   rtOpaque.tasksTail = nil
+  rtOpaque.filterReason = JSObject(nil)
   JS_FreeRuntime(rt)
   # free opaque after runtime to preserve class data for mark & finalization
   `=destroy`(rtOpaque[])

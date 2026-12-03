@@ -933,7 +933,8 @@ proc evalJSURL(bc: BufferContext; url: URL; contentType: Str): URL =
   let surl = url.toStr()
   let source = surl.substr("javascript:".len).percentDecode()
   let ctx = bc.window.jsctx
-  let val = ctx.eval(source, bc.baseURL.toStr(), JS_EVAL_TYPE_GLOBAL)
+  let fileName = bc.baseURL.toStr()
+  let val = ctx.eval(source, fileName.toCString(), JS_EVAL_TYPE_GLOBAL)
   if JS_IsException(val.vc):
     bc.window.console.writeException(ctx)
     return URL(nil) # error
@@ -1763,6 +1764,7 @@ proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
     ctx = bc.window.jsctx
   deinitCAtomFactory()
   let rt = JS_GetRuntime(ctx)
+  ctx.logPromises(chaStderr)
   ctx.free()
   rt.free()
   quit(0)

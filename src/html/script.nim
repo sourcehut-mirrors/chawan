@@ -172,7 +172,8 @@ proc moduleTypeToRequestDest*(moduleType: ModuleType;
 proc newClassicScript*(ctx: JSContext; source: Str; baseURL: URL;
     options: ScriptOptions; settings: EnvironmentSettings;
     mutedErrors = false): ScriptResult =
-  let record = ctx.compileScript(source, baseURL.toStr())
+  let s = baseURL.toStr()
+  let record = ctx.compileScript(source, s.toCString())
   ScriptResult(
     t: srtScript,
     script: Script(
@@ -186,7 +187,8 @@ proc newClassicScript*(ctx: JSContext; source: Str; baseURL: URL;
 
 proc newJSModuleScript*(ctx: JSContext; source: Str; baseURL: URL;
     options: ScriptOptions; settings: EnvironmentSettings): ScriptResult =
-  let record = ctx.compileModule(source, baseURL.toStr())
+  let s = baseURL.toStr()
+  let record = ctx.compileModule(source, s.toCString())
   ScriptResult(
     t: srtScript,
     script: Script(

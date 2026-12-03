@@ -74,9 +74,17 @@ visual-home = "about:chawan"
 startup-script = ""
 : **JavaScript code**
 
-: Script Chawan runs on start-up. Pages will not be loaded until this
-  function exits.  (Note however that asynchronous functions like setTimeout
-  do not block loading.)
+: Script Chawan runs on start-up.  Pages will not be loaded until this
+  function exits.  (Note however that asynchronous functions like
+  setTimeout do not block loading.)
+
+  The script must be embedded in the source file, but external scripts
+  can be loaded from the config directory (`$CHA_DIR`) too using `import`:
+
+  ```toml
+  [start]
+  startup-script = "import 'my-script.js'"
+  ```
 
 headless = false
 : **boolean** / **"dump"**

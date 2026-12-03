@@ -16,7 +16,7 @@ rm tmp_config.toml
 
 $CHA -Ctest.toml test.test >/dev/null || exit 1
 
-if ! diff_cha -Ctest.toml -r 'cmd.custom.b()' 2>&1|diff test3.expected -
+if ! diff_cha -Ctest.toml -e 'cmd.custom.b()' 2>&1|diff test3.expected -
 then	echo "Custom command test failed"
 	exit 1
 fi
@@ -59,4 +59,4 @@ then	echo "wrong CGI variables"
 	exit 1
 fi
 
-$CHA -Cconfig.toml -r 'quit()'
+$CHA -Cconfig.toml -e 'quit()'

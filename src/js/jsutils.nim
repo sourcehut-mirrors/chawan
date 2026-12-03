@@ -352,18 +352,20 @@ proc getMemoryUsage*(rt: JSRuntime): Str =
       m.binary_object_size)
   s.toStr()
 
-proc eval*(ctx: JSContext; s: Str; file = str("<input>");
+proc eval*(ctx: JSContext; s: Str; file = cstring("<input>");
     evalFlags = JS_EVAL_TYPE_GLOBAL): JSValue =
   ## Wrapper around JS_Eval.
-  return JS_Eval(ctx, s.toCStringConst, csize_t(s.len), file.toCStringConst,
+  return JS_Eval(ctx, s.toCStringConst, csize_t(s.len), cstringConst(file),
     evalFlags)
 
-proc compileScript*(ctx: JSContext; s: Str; file = str("<input>")): JSValue =
+proc compileScript*(ctx: JSContext; s: Str; file = cstring("<input>")):
+    JSValue =
   ## Compiles `s` into bytecode.
   ## You can evaluate the result using `evalFunction`.
   return ctx.eval(s, file, JS_EVAL_FLAG_COMPILE_ONLY)
 
-proc compileModule*(ctx: JSContext; s: Str; file = str("<input>")): JSValue =
+proc compileModule*(ctx: JSContext; s: Str; file = cstring("<input>")):
+    JSValue =
   ## Compiles `s` into a module.
   ##
   ## I forgot how to use this, check quickjs-libc.c in the original

@@ -80,10 +80,14 @@ However, this may stop working in future versions if \f[I]images\f[R] is
 added to another section, so it shouldn\(cqt be relied upon in scripts.
 .RE
 .TP
-\f[B]\-r\f[R], \f[B]\-\-run\f[R] \f[I]script\f[R]/\f[I]file\f[R]
-Execute the string provided as a JS script, or execute the supplied JS
-file.
-If the file ends in .mjs, it is executed as an ES module.
+\f[B]\-r\f[R], \f[B]\-\-run\f[R] \f[I]file\f[R]
+Execute the supplied JS file as an EcmaScript module, then exit.
+(The browser runs headlessly until all timeouts etc.
+finish.)
+.TP
+\f[B]\-e\f[R], \f[B]\-\-eval\f[R] \f[I]expr\f[R]
+Like \f[B]\-r\f[R], but evaluates the passed string directly instead of
+loading a file.
 .TP
 \f[B]\-v\f[R], \f[B]\-\-version\f[R]
 Print information about the browser\(cqs version, then exit.

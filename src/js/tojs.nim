@@ -227,6 +227,9 @@ template toJSNew*[T](ctx: JSContext; obj: JSRef[T]): JSValue =
   # useful when you want to JSify a new object (i.e., nil converts to OOM)
   ctx.toJSNew(obj, JS_UNDEFINED.vc)
 
+proc toJSObj*[T](ctx: JSContext; obj: sink JSRef[T]): JSObjectErr =
+  tryTraceObj(ctx.toJS(obj))
+
 proc toJSEnum(ctx: JSContext; enumId: int; n: int; s: string): JSValue =
   let rt = JS_GetRuntime(ctx)
   let rtOpaque = rt.getOpaque()
