@@ -491,9 +491,6 @@ type
     finFun: NimNode # class mark ident
     tabReplaceableNames: NimNode # replaceable names array
 
-when NimMajor < 2:
-  from utils/twtstr import substr
-
 template myHash(s: openArray[char]): Hash =
   when nimvm:
     when (NimMajor, NimMinor) < (2, 2):
@@ -1511,16 +1508,10 @@ macro jsClassImpl(def: untyped; jsname: static string; typ: typed;
     ctorType: JS_CFUNC_constructor
   )
   let stmts = newStmtList()
-  when NimMajor < 2:
-    stmts.add(quote do:
-      template classDef(): ChaClassDef {.used.} =
-        `def`
-    )
-  else:
-    stmts.add(quote do:
-      template classDef(): ChaClassDef {.used, redefine.} =
-        `def`
-    )
+  stmts.add(quote do:
+    template classDef(): ChaClassDef {.used, redefine.} =
+      `def`
+  )
   stmts.add(body)
   stmts.jsClassRecurse(body, info)
   if info.tabReplaceableNames.len > 0:
@@ -1564,10 +1555,6 @@ macro jsClassImpl(def: untyped; jsname: static string; typ: typed;
   var markFun = info.markFun
   var finFun = info.finFun
   if typ != nil:
-    when NimMajor < 2:
-      stmts.add(quote do:
-        globalJSTypeMap[getJSTypeID(`typ`.T)] = classDef.id
-      )
     let markList = newStmtList()
     if markFun != nil:
       markList.add(quote do:
@@ -1628,16 +1615,10 @@ macro jsClassImpl(def: untyped; jsname: static string; typ: typed;
     stmts.add(quote do:
       `def`.mark = `markFun`
     )
-  when NimMajor < 2:
-    stmts.add(quote do:
-      template classDef(): ChaClassDef {.used, error.} =
-        discard
-    )
-  else:
-    stmts.add(quote do:
-      template classDef(): ChaClassDef {.used, redefine, error.} =
-        discard
-    )
+  stmts.add(quote do:
+    template classDef(): ChaClassDef {.used, redefine, error.} =
+      discard
+  )
   stmts
 
 template jsClassRawForward*(def: untyped; jsname: string; body: untyped) =

@@ -379,13 +379,6 @@ proc skipHTTPBlanks*(buf: openArray[char]; at: int): int =
     inc at
   at
 
-when NimMajor < 2:
-  proc substr*(s: openArray[char]): string =
-    var res = newStringOfCap(s.len)
-    for c in s:
-      res &= c
-    move(res)
-
 proc parentDir*(s: string): string =
   let i = s.rfind('/')
   if i >= 0:

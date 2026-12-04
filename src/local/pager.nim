@@ -2535,11 +2535,8 @@ jsClassDef(Pager):
       flags.incl(bifSave)
     if not t.history:
       flags.excl(bifHistory)
-    let allowHttpFromFile = when NimMajor < 2:
-      pager.config.bits[coAllowHttpFromFile].bool
-    else:
-      pager.config{"allowHttpFromFile"}
-    if allowHttpFromFile and request.url.schemeType in {stFile, stStream}:
+    if pager.config{"allowHttpFromFile"} and
+        request.url.schemeType in {stFile, stStream}:
       loaderConfig.allowSchemes = loaderConfig.allowSchemes + {stHttp, stHttps}
     if bufferConfig.scripting != smFalse:
       loaderConfig.allowSchemes.incl(stXChaCookie)

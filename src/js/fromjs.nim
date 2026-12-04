@@ -462,13 +462,8 @@ proc fromJSThis*(ctx: JSContext; val: JSValueConst; tclassid: JSClassID;
 
 proc fromJS*[T: object](ctx: JSContext; val: JSValueConst; res: var ptr T):
     JSCode =
-  when NimMajor < 2:
-    # I don't know why, but Nim 1.6.14 fails to generate the forward decls
-    # in C.  So we add a little indirection instead.
-    let classId = globalJSTypeMap[getJSTypeID(T)]
-  else:
-    mixin getClassID
-    let classId = getClassID(JSRef[T])
+  mixin getClassID
+  let classId = getClassID(JSRef[T])
   var x {.noinit.}: pointer
   ?ctx.fromJS(val, classId, x)
   res = cast[ptr T](x)
