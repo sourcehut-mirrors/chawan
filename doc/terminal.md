@@ -65,7 +65,7 @@ affected terminals that set TERM correctly, the APC sequence is not sent.
 Chawan has four color modes: monochrome, "ansi", "eight-bit" (indexed
 color), and "true-color".  By default ("auto") we select the best color
 mode supported by the terminal (and monochrome in dump mode).  See
-[**cha-config**](config.md#display)'s *Display* section for how to
+[**cha-config**](config.md#display)(5)'s *Display* section for how to
 override this.
 
 The "ansi" mode is in fact a combination of the eight ECMA-48 colors and

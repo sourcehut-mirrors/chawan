@@ -397,7 +397,7 @@ solution for this:
 
 ```nim
 type FooFlag = enum
-  ffInvalid, ffHover, ffFocus, ffReadonly
+  ffInvalid, ffHover, ffFocus, ffReadonly, ffWriteonly
 
 type Foo = ref object
   color: uint32 # 4 bytes
