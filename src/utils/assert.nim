@@ -20,7 +20,7 @@ proc chaFailedAssertImpl(line, column, len: int; file, expr, msg: cstring)
     error("assertion failed: `" & $expr & "' " & $msg)
   else:
     writeStackTrace()
-    discard fprintf(chaStderr, "Assertion failed: %s(%ld, %ld) `%s' %.*s",
+    discard fprintf(chaStderr, "Assertion failed: %s(%ld, %ld) `%s' %.*s\n",
       file, cast[clong](line), cast[clong](column), expr, cast[cint](len),
       msg)
     discard fflush(chaStderr)
