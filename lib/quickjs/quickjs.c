@@ -46280,7 +46280,7 @@ static JSValue js_iterator_helper_next(JSContext *ctx, JSValueConst this_val,
                         inner_next = it->buffer->arr[i + 1];
                         item = JS_IteratorNext(ctx, inner, inner_next, &done);
                         if (JS_IsException(item) || done) {
-                            it->closed[j / 8] |= j & 7;
+                            it->closed[j / 8] |= 1 << (j & 7);
                             it->count--;
                         }
                         if (JS_IsException(item))
