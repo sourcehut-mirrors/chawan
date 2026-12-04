@@ -741,8 +741,8 @@ proc postMessageJob(ctx: JSContext; env: JSTaskEnv): Opt[void] =
 
 proc animationFrameHandler(ctx: JSContext; this: JSValueConst; argc: cint;
     argv: JSValueConstArray): JSValue {.cdecl.} =
-  let arg0 = ?trace(ctx.toJS(getUnixMillis()))
-  JS_Call(ctx, argv[0], this, 1, cast[JSValueConstArray](unsafeAddr arg0.vc))
+  let arg0 = ctx.toJSConst(getUnixMillis())
+  JS_Call(ctx, argv[0], this, 1, cast[JSValueConstArray](unsafeAddr arg0))
 
 jsClassDef(Window):
   jsextends EventTargetDef

@@ -313,7 +313,14 @@ proc toJSNew*[T](ctx: JSContext; opt: Opt[T]): JSValue =
   else:
     return JS_EXCEPTION
 
+# these do not allocate, so we can also return them as JSValueConst
 proc toJSConst*(ctx: JSContext; b: bool): JSValueConst =
   JSValueConst(JS_NewBool(ctx, JS_BOOL(b)))
+
+proc toJSConst*(ctx: JSContext; i: int32): JSValueConst =
+  JSValueConst(JS_NewInt32(ctx, i))
+
+proc toJSConst*(ctx: JSContext; i: int64): JSValueConst =
+  JSValueConst(JS_NewInt64(ctx, i))
 
 {.pop.} # raises: []

@@ -794,10 +794,10 @@ proc addEventListener(ctx: JSContext; target: EventTarget; eventType: CAtom;
     if signal != nil:
       let jsTarget = ?trace(ctx.toJS(target))
       let jsType = ?trace(ctx.toJS(eventType))
-      let jsCapture = ?trace(ctx.toJS(capture))
+      let jsCapture = ctx.toJSConst(capture)
       let fun = ?ctx.newCFunctionData(removeEventListenerData,
         "event listener abort steps", 0, 0,
-        jsTarget.vc, jsType.vc, callback.value, jsCapture.vc)
+        jsTarget.vc, jsType.vc, callback.value, jsCapture)
       signal.abortSteps.add(fun)
   ok()
 

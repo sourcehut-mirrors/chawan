@@ -555,6 +555,11 @@ The `tojs` module also includes some other convenience functions:
 * `newFunction`: creates a new JavaScript function.  `args` is a list of
   parameter names, `body` is the JavaScript function body.
 
+* For some primitive values, a `toJSConst` variant exists which works like
+  `toJS` but returns a `JSValueConst`.  `toJSConst` never allocates, and
+  therefore a) cannot return `JS_EXCEPTION` b) the result does not have to
+  be freed.
+
 ### Using fromJS
 
 ```nim

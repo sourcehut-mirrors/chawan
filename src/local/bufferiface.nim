@@ -552,7 +552,8 @@ jsClassPublicDef(BufferInit):
       return JS_UNDEFINED
     let this = ?trace(ctx.toJS(init))
     let arg0 = ?trace(ctx.toJS(res))
-    ctx.call(move(init.connected), this.vc, arg0.vc, arg1, ctx.toJS(force).vc)
+    ctx.call(move(init.connected), this.vc, arg0.vc, arg1,
+      ctx.toJSConst(force))
 
   proc setConnected(ctx: JSContext; init: BufferInit; connected: JSCallback):
         JSValue {.jsfset: "connected".} =
