@@ -80,23 +80,20 @@ proc parseSGRDefColor(state: State; format: var Format;
   let u = ?state.getSGRParam(i)
   if u == 2:
     let param0 = ?state.getSGRParam(i)
-    if i < state.ansiParams.len:
-      var r = param0
-      var g = ?state.getSGRParam(i)
-      var colon3 = false
-      var b = ?state.getSGRParam(i, colon3)
-      if colon and colon3:
-        # ISO-8613-6 specifies the format to be
-        #   38 : 2 : <color-space> : red : green : blue
-        # however, many terminals accept
-        #   38 : 2 : red : green : blue
-        # as well.  So we accommodate for both.
-        r = g
-        g = b
-        b = ?state.getSGRParam(i)
-      format.setColor(cellColor(rgb(r, g, b)), isfg)
-    else:
-      format.setColor(cellColor(gray(param0)), isfg)
+    var r = param0
+    var g = ?state.getSGRParam(i)
+    var colon3 = false
+    var b = ?state.getSGRParam(i, colon3)
+    if colon and colon3:
+      # ISO-8613-6 specifies the format to be
+      #   38 : 2 : <color-space> : red : green : blue
+      # however, many terminals accept
+      #   38 : 2 : red : green : blue
+      # as well.  So we accommodate for both.
+      r = g
+      g = b
+      b = ?state.getSGRParam(i)
+    format.setColor(cellColor(rgb(r, g, b)), isfg)
   elif u == 5:
     let param0 = ?state.getSGRParam(i)
     format.setColor(ANSIColor(param0).cellColor(), isfg)
