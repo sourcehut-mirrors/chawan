@@ -508,9 +508,6 @@ proc rgba_be*(r, g, b, a: uint8): RGBAColorBE =
 proc rgba*(r, g, b, a: int): ARGBColor =
   return rgba(uint8(r), uint8(g), uint8(b), uint8(a))
 
-proc gray*(n: uint8): RGBColor =
-  return rgb(n, n, n)
-
 proc roundU8(n: uint16): uint8 =
   var n = n + 0x80
   n += n shr 8
@@ -923,7 +920,8 @@ proc toRGB*(param0: ANSIColor): RGBColor =
       b += 55
     return rgb(r, g, b)
   # 232..255
-  return gray((u - 232) * 10 + 8)
+  let c = (u - 232) * 10 + 8
+  return rgb(c, c, c)
 
 proc toEightBit*(c: RGBColor): ANSIColor =
   # XTerm's cube is components rotated as 0, 95, 135, 175, 215, 255.
