@@ -113,20 +113,16 @@ template `.`*[T](t: JSRef[T]; field: untyped): untyped =
 template `.=`*[T](t: JSRef[T]; field, val: untyped): untyped =
   dotGet(ptr T, t).field = val
 
-proc ofImpl(p: pointer; tclassid: JSClassID): bool =
+proc ofImpl(p: pointer; target: JSClassID): bool =
   if p == nil:
     return false
   let rtOpaque = globalRuntime.getOpaque()
-  var classid = JS_GetForeignClassID(p)
-  if rtOpaque.classes[int(tclassid)].final:
-    return classid == tclassid
-  while true:
-    if tclassid == classid:
-      return true
-    classid = rtOpaque.classes[int(classid)].parent
-    if classid == JS_INVALID_CLASS_ID:
-      break
-  false
+  let classid = JS_GetForeignClassID(p)
+  if classid == target:
+    return true
+  if rtOpaque.classes[int(target)].final:
+    return false
+  return target in rtOpaque.classes[int(classid)].ancestors
 
 template `of`*[T; U: T](r: JSRef[T]; u: typedesc[JSRef[U]]): bool =
   mixin getClassID

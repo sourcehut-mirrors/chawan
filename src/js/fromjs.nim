@@ -113,20 +113,13 @@ proc fromJSGetProp*[T](ctx: JSContext; this: JSValueConst; name: cstring;
   ?ctx.fromJSFree(prop, res)
   ok(true)
 
-proc isInstanceOf*(ctx: JSContext; classid, tclassid: JSClassID): bool =
+proc isInstanceOf*(ctx: JSContext; classid, target: JSClassID): bool =
   let rtOpaque = JS_GetRuntime(ctx).getOpaque()
-  var classid = classid
-  var found = false
-  while true:
-    if classid == tclassid:
-      found = true
-      break
-    if int(classid) >= rtOpaque.classes.len:
-      break
-    classid = rtOpaque.classes[int(classid)].parent
-    if classid == JS_INVALID_CLASS_ID:
-      break
-  found
+  if classid == target:
+    return true
+  if rtOpaque.classes[int(target)].final:
+    return false
+  return target in rtOpaque.classes[int(classid)].ancestors
 
 proc checkInstanceOf*(ctx: JSContext; this: JSValueConst; tclassid: JSClassID):
     JSCode =

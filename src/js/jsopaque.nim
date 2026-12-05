@@ -90,6 +90,7 @@ type
     unforgeable*: seq[JSCFunctionListEntry]
     fins*: seq[ChaFinalizerFunction]
     marks*: seq[ChaMarkFunction]
+    ancestors*: seq[JSClassID]
     name*: cstring
 
   JSContextOpaqueObj* = object

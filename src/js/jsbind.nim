@@ -90,6 +90,7 @@ import utils/chahash
 import utils/cowstr
 import utils/opt
 import utils/tabutil
+import utils/twtstr
 
 type
   BoundFunctionType = enum
@@ -1654,8 +1655,6 @@ proc registerClassCommon(ctx: JSContext; def: var ChaClassDef): JSCode =
   # allow multiple inits in different ctxs
   if rtOpaque.classes[int(id)].initialized:
     return fjOk
-  rtOpaque.classes[int(id)].initialized = true
-  rtOpaque.classes[int(id)].final = true
   var cdef: JSClassDef
   cdef.class_name = def.class_name
   cdef.exotic = def.exotic
@@ -1669,30 +1668,41 @@ proc registerClassCommon(ctx: JSContext; def: var ChaClassDef): JSCode =
     cdef.finalizer = jsFinalize
   if JS_NewClass(rt, id, addr cdef) < 0:
     return fjErr
-  rtOpaque.classes[int(id)].raw = raw
-  var merged = @(def.unforgeableFuns)
+  var unforgeable = @(def.unforgeableFuns)
   var fins: seq[ChaFinalizerFunction] = @[]
   var marks: seq[ChaMarkFunction] = @[]
+  var ancestors: seq[JSClassID] = @[]
   if def.finalizer != nil:
     fins.add(def.finalizer)
   if def.mark != nil:
     marks.add(def.mark)
+  let parent = if def.parentP != nil:
+    def.parentP[]
+  else:
+    JS_INVALID_CLASS_ID
   if def.parentP != nil:
-    let parent = def.parentP[]
+    let parentIdx = int(parent)
     chaAssert parent != JS_INVALID_CLASS_ID
-    rtOpaque.classes[int(id)].parent = parent
-    chaAssert rtOpaque.classes[int(parent)].initialized
-    rtOpaque.classes[int(parent)].final = false
-    merged.add(rtOpaque.classes[int(parent)].unforgeable)
-    fins.add(rtOpaque.classes[int(parent)].fins)
-    marks.add(rtOpaque.classes[int(parent)].marks)
-  if merged.len > 0:
-    rtOpaque.classes[int(def.id)].unforgeable = move(merged)
-  if fins.len > 0:
-    rtOpaque.classes[int(def.id)].fins = move(fins)
-  if marks.len > 0:
-    rtOpaque.classes[int(def.id)].marks = move(marks)
-  rtOpaque.classes[int(def.id)].name = def.class_name
+    chaAssert rtOpaque.classes[parentIdx].initialized
+    rtOpaque.classes[parentIdx].final = false
+    unforgeable.add(rtOpaque.classes[parentIdx].unforgeable)
+    fins.add(rtOpaque.classes[parentIdx].fins)
+    marks.add(rtOpaque.classes[parentIdx].marks)
+    ancestors.setLen(rtOpaque.classes[parentIdx].ancestors.len + 1)
+    ancestors[0] = parent
+    chaArrayCopy(ancestors.toOpenArray(1, ancestors.high),
+      rtOpaque.classes[parentIdx].ancestors)
+  rtOpaque.classes[int(id)] = JSClassData(
+    parent: parent,
+    initialized: true,
+    final: true,
+    raw: raw,
+    unforgeable: unforgeable,
+    fins: fins,
+    marks: marks,
+    ancestors: ancestors,
+    name: def.class_name
+  )
   fjOk
 
 proc registerClassNoNamespace*(ctx: JSContext; def: var ChaClassDef): JSCode =
