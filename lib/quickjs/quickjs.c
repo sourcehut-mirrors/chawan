@@ -58453,18 +58453,25 @@ static JSValue js_array_buffer_constructor3(JSContext *ctx,
     abuf->byte_length = len;
     abuf->max_byte_length = max_len ? *max_len : -1;
     if (alloc_flag) {
-        if (class_id == JS_CLASS_SHARED_ARRAY_BUFFER &&
-            rt->sab_funcs.sab_alloc) {
-            // TOOD(bnoordhuis) resizing backing memory for SABs atomically
+        if (class_id == JS_CLASS_SHARED_ARRAY_BUFFER) {
+            // TODO(bnoordhuis) resizing backing memory for SABs atomically
             // is hard so we cheat and allocate |maxByteLength| bytes upfront
             sab_alloc_len = max_len ? *max_len : len;
-            abuf->data = rt->sab_funcs.sab_alloc(rt->sab_funcs.sab_opaque,
-                                                 max_int(sab_alloc_len, 1));
+            if (rt->sab_funcs.sab_alloc) {
+                abuf->data = rt->sab_funcs.sab_alloc(rt->sab_funcs.sab_opaque,
+                                                     max_int(sab_alloc_len, 1));
+                if (!abuf->data)
+                    JS_ThrowOutOfMemory(ctx);
+            } else {
+                assert(free_func == js_array_buffer_free);
+                abuf->data = js_malloc(ctx, sab_alloc_len);
+            }
             if (!abuf->data)
                 goto fail;
             memset(abuf->data, 0, sab_alloc_len);
         } else {
             /* the allocation must be done after the object creation */
+            assert(free_func == js_array_buffer_free);
             abuf->data = js_mallocz(ctx, max_int(len, 1));
             if (!abuf->data)
                 goto fail;

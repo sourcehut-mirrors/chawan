@@ -58,6 +58,15 @@ function testClass() {
 	}`), SyntaxError);
 }
 
+function testSharedArrayBuffer() {
+	const sab = new SharedArrayBuffer(16, { maxByteLength: 512 });
+	const view = new Uint8Array(sab);
+	sab.grow(512);
+	for (let i = 0; i < view.length; i++)
+	    view[i] = 0xFF;
+}
+
+testSharedArrayBuffer();
 testNumberLiterals();
 testArrayBuffer();
 testDate();
