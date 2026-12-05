@@ -6356,7 +6356,11 @@ static JSValue JS_NewCFunction3(JSContext *ctx, JSCFunction *func,
     p->is_constructor = (cproto == JS_CFUNC_constructor ||
                          cproto == JS_CFUNC_constructor_magic ||
                          cproto == JS_CFUNC_constructor_or_func ||
-                         cproto == JS_CFUNC_constructor_or_func_magic);
+                         cproto == JS_CFUNC_constructor_or_func_magic ||
+                         cproto == JS_CFUNC_constructor_strict ||
+                         cproto == JS_CFUNC_constructor_magic_strict ||
+                         cproto == JS_CFUNC_constructor_or_func_strict ||
+                         cproto == JS_CFUNC_constructor_or_func_magic_strict);
     if (!name)
         name = "";
     name_atom = JS_NewAtom(ctx, name);
@@ -18554,7 +18558,20 @@ static JSValue js_call_c_function(JSContext *ctx, JSValueConst func_obj,
     sf->arg_buf = (JSValue*)arg_buf;
 
     func = p->u.cfunc.c_function;
+redo:
     switch(cproto) {
+    case JS_CFUNC_generic_strict:
+    case JS_CFUNC_generic_magic_strict:
+    case JS_CFUNC_constructor_strict:
+    case JS_CFUNC_constructor_magic_strict:
+    case JS_CFUNC_constructor_or_func_strict:
+    case JS_CFUNC_constructor_or_func_magic_strict:
+        if (unlikely(argc < arg_count)) {
+            return JS_ThrowTypeError(ctx, "expected %d arguments, but got %d",
+                arg_count, argc);
+        }
+        cproto -= JS_CFUNC_generic_strict;
+        goto redo;
     case JS_CFUNC_constructor:
     case JS_CFUNC_constructor_or_func:
         if (!(flags & JS_CALL_FLAG_CONSTRUCTOR)) {

@@ -212,11 +212,25 @@ type
     header: qjsheader.} = ptr JSClassDef
 
   JSCFunctionEnum* {.size: sizeof(uint8).} = enum
-    JS_CFUNC_generic, JS_CFUNC_generic_magic, JS_CFUNC_constructor,
-    JS_CFUNC_constructor_magic, JS_CFUNC_constructor_or_func,
-    JS_CFUNC_constructor_or_func_magic, JS_CFUNC_f_f, JS_CFUNC_f_f_f,
-    JS_CFUNC_getter, JS_CFUNC_setter, JS_CFUNC_getter_magic,
-    JS_CFUNC_setter_magic, JS_CFUNC_iterator_next
+    JS_CFUNC_generic
+    JS_CFUNC_generic_magic
+    JS_CFUNC_constructor
+    JS_CFUNC_constructor_magic
+    JS_CFUNC_constructor_or_func
+    JS_CFUNC_constructor_or_func_magic
+    JS_CFUNC_f_f
+    JS_CFUNC_f_f_f
+    JS_CFUNC_getter
+    JS_CFUNC_setter
+    JS_CFUNC_getter_magic
+    JS_CFUNC_setter_magic
+    JS_CFUNC_iterator_next
+    JS_CFUNC_generic_strict
+    JS_CFUNC_generic_magic_strict
+    JS_CFUNC_constructor_strict
+    JS_CFUNC_constructor_magic_strict
+    JS_CFUNC_constructor_or_func_strict
+    JS_CFUNC_constructor_or_func_magic_strict
 
   JSCFunctionType* {.importc, union.} = object
     generic*: JSCFunction
@@ -382,7 +396,7 @@ template JS_CFUNC_DEF*(n: cstring; len: uint8; func1: JSCFunction;
                        u: JSCFunctionListEntryU(
                          `func`: JSCFunctionListEntryFunc(
                            length: len,
-                           cproto: JS_CFUNC_generic,
+                           cproto: JS_CFUNC_generic_strict,
                            cfunc: JSCFunctionType(generic: func1))))
 
 template JS_CFUNC_MAGIC_DEF*(n: cstring; len: uint8; func1: JSCFunctionMagic;
@@ -394,7 +408,7 @@ template JS_CFUNC_MAGIC_DEF*(n: cstring; len: uint8; func1: JSCFunctionMagic;
                        u: JSCFunctionListEntryU(
                          `func`: JSCFunctionListEntryFunc(
                            length: len,
-                           cproto: JS_CFUNC_generic_magic,
+                           cproto: JS_CFUNC_generic_magic_strict,
                            cfunc: JSCFunctionType(generic_magic: func1))))
 
 template JS_CFUNC_DEF*(n: string; len: uint8; func1: JSCFunction):

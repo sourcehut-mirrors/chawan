@@ -1083,6 +1083,12 @@ typedef enum JSCFunctionEnum {  /* XXX: should rename for namespace isolation */
     JS_CFUNC_getter_magic,
     JS_CFUNC_setter_magic,
     JS_CFUNC_iterator_next,
+    JS_CFUNC_generic_strict,
+    JS_CFUNC_generic_magic_strict,
+    JS_CFUNC_constructor_strict,
+    JS_CFUNC_constructor_magic_strict,
+    JS_CFUNC_constructor_or_func_strict,
+    JS_CFUNC_constructor_or_func_magic_strict,
 } JSCFunctionEnum;
 
 typedef union JSCFunctionType {

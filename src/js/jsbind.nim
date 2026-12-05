@@ -362,9 +362,9 @@ proc jsIllegalCtor(ctx: JSContext; this: JSValueConst; argc: cint;
 proc newClassConstructor(ctx: JSContext; def: ChaClassDef): JSObjectErr =
   let ctor = if def.ctor == nil: jsIllegalCtor else: def.ctor
   let ctorType = if ccfConstructorFunction in def.flags:
-    JS_CFUNC_constructor_or_func
+    JS_CFUNC_constructor_or_func_strict
   else:
-    JS_CFUNC_constructor
+    JS_CFUNC_constructor_strict
   let fun = ?ctx.newCFunction2(ctor, def.class_name, 0, ctorType, 0)
   if def.parentP != nil:
     let proto = ctx.getOpaque().ctors[int(def.parentP[])]
@@ -806,13 +806,6 @@ proc addArgv(gen: var JSFuncGenerator) =
     inc j
     inc gen.i
 
-proc jsCheckNumArgs*(ctx: JSContext; argc, minargs: cint): JSCode =
-  if argc < minargs:
-    JS_ThrowTypeError(ctx, "At least %d arguments required, but only %d passed",
-      minargs, argc)
-    return fjErr
-  fjOk
-
 proc newJSProc(gen: var JSFuncGenerator; params: openArray[NimNode]): NimNode =
   let jsBody = newStmtList()
   jsBody.add(gen.jsCallAndRet)
@@ -860,15 +853,9 @@ proc initGenerator(fun: NimNode; t: BoundFunctionType; jsname = "";
 proc makeJSCallAndRet(gen: var JSFuncGenerator; isva: bool) =
   let jfcl = gen.jsFunCallList
   let jfc = gen.jsFunCall
-  let ma = cint(gen.length)
-  let stmts = if isva and ma > 0:
-    quote do:
-      var dl {.inject.} = ctx.jsCheckNumArgs(argc, `ma`)
-      `jfcl`
-  else:
-    quote do:
-      var dl {.inject.} = fjOk
-      `jfcl`
+  let stmts = quote do:
+    var dl {.inject.} = fjOk
+    `jfcl`
   if gen.returnType != nil:
     if gen.flag == bffNew:
       stmts.add(quote do:
@@ -900,12 +887,9 @@ proc generateConstructor(gen: var JSFuncGenerator): NimNode =
   gen.addArgv()
   let jfcl = gen.jsFunCallList
   let jfc = gen.jsFunCall
-  let ma = cint(gen.length)
   if gen.flag != bffThis:
     gen.jsCallAndRet = quote do:
       var dl {.inject.} = fjOk
-      when `ma` > 0:
-        dl = ctx.jsCheckNumArgs(argc, `ma`)
       `jfcl`
       if dl != fjErr:
         ctx.toJSNew(`jfc`, this)
@@ -914,8 +898,6 @@ proc generateConstructor(gen: var JSFuncGenerator): NimNode =
   else:
     gen.jsCallAndRet = quote do:
       var dl {.inject.} = fjOk
-      when `ma` > 0:
-        dl = ctx.jsCheckNumArgs(argc, `ma`)
       `jfcl`
       if dl != fjErr:
         `jfc`
@@ -1380,7 +1362,7 @@ proc jsClassRecurse(stmts, body: NimNode; info: var RegistryInfo) =
           if info.ctorFun != nil:
             error("only one constructor is allowed")
           if t == bfConstructorFunction:
-            info.ctorType = JS_CFUNC_constructor_or_func
+            info.ctorType = JS_CFUNC_constructor_or_func_strict
           info.ctorFun = id
         of bfFunction:
           let len = gen.length
@@ -1505,7 +1487,7 @@ macro jsClassImpl(def: untyped; jsname: static string; typ: typed;
     tabUnforgeable: newNimNode(nnkBracket),
     tabStatic: newNimNode(nnkBracket),
     tabReplaceableNames: newNimNode(nnkBracket),
-    ctorType: JS_CFUNC_constructor
+    ctorType: JS_CFUNC_constructor_strict
   )
   let stmts = newStmtList()
   stmts.add(quote do:
@@ -1603,7 +1585,7 @@ macro jsClassImpl(def: untyped; jsname: static string; typ: typed;
     `def`.class_name = cstring(`jsname`)
     `def`.ctor = `ctorFun`
   )
-  if info.ctorType == JS_CFUNC_constructor_or_func:
+  if info.ctorType == JS_CFUNC_constructor_or_func_strict:
     stmts.add(quote do:
       `def`.flags.incl(ccfConstructorFunction)
     )
