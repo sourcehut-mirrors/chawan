@@ -131,7 +131,7 @@ type
 
   MutationObserverObj = object
     callback*: JSCallback
-    nodes: seq[ptr EventTargetObj]
+    nodes: seq[JSWeakRef[EventTargetObj]]
     records*: seq[MutationRecord]
 
   MutationObserver* = JSRef[MutationObserverObj]
@@ -644,7 +644,7 @@ jsClassDef(MutationObserver):
   proc observe(ctx: JSContext; this: MutationObserver; target: NodeView;
       init = MutationObserverInit(attributeFilter: trace(JS_UNDEFINED))):
       JSValue {.jsfunc.} =
-    let target = cast[ptr EventTargetObj](target)
+    let target {.cursor.} = cast[EventTarget](target)
     var flags: set[ObservedItemFlag]
     var attributeFilter: seq[CAtom]
     if not JS_IsUndefined(init.attributeFilter):
@@ -673,7 +673,7 @@ jsClassDef(MutationObserver):
     if init.subtree:
       flags.incl(oifSubtree)
     block add:
-      for el in cast[EventTarget](target).mutationObservers:
+      for el in target.mutationObservers:
         if el.observer == this:
           #TODO remove transient registered observers
           el.flags = flags
@@ -694,17 +694,17 @@ jsClassDef(MutationObserver):
           it = it.next
         el.next = it.next
         it.next = el
-      this.nodes.add(target)
+      this.nodes.add(target.toWeak())
     return JS_UNDEFINED
 
   proc disconnect(this: MutationObserver) {.jsfunc.} =
     for node in this.nodes:
-      var it = node.eventListener
+      var it = node[].eventListener
       var prev: EventListener = nil
       while it != nil:
         if it.t == eltMutationObserver and it.observer == this:
           if prev == nil:
-            node.eventListener = it.next
+            node[].eventListener = it.next
           else:
             prev.next = it.next
         prev = it
@@ -958,14 +958,6 @@ proc dispatch*(ctx: JSContext; target: EventTarget; event: Event;
   return dctx.canceled
 
 jsClassPublicDef(EventTarget):
-  proc finalize(rt: JSRuntime; this: EventTarget) {.jsfin.} =
-    # Can't take rt as param here, because elements may be unbound in JS.
-    for el in this.eventListenersRaw:
-      if el.t == eltMutationObserver:
-        let i = el.observer.nodes.find(cast[ptr EventTargetObj](this))
-        if i >= 0: # might have already been destroyed
-          el.observer.nodes.del(i)
-
   proc mark(rt: JSRuntime; this: EventTarget; markFunc: JS_MarkFunc)
       {.jsmark.} =
     for el in this.eventListenersRaw:

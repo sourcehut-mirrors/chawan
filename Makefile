@@ -71,7 +71,7 @@ FLAGS += -d:release --stacktrace:on
 else ifeq ($(TARGET),release1)
 FLAGS += -d:release --debugger:native
 else ifeq ($(TARGET),asan)
-CFLAGS += -fsanitize=address -DDUMP_LEAKS=1
+CFLAGS += -fsanitize=address -DDUMP_LEAKS=1 -D__SANITIZE_ADDRESS__
 LDFLAGS += -fsanitize=address
 FLAGS += -d:debug --debugger:native -d:useMalloc
 DANGER_DISABLE_SANDBOX = 1
@@ -420,7 +420,7 @@ test/nim/tjsref: test/nim/tjsref.nim src/js/jsref.nim src/js/jsbind.nim \
 test/nim/tjsbind: test/nim/tjsbind.nim src/js/fromjs.nim src/js/jsbind.nim \
 	src/js/jsnull.nim src/js/jspropenumlist.nim src/js/jsref.nim \
 	src/js/jstypes.nim src/js/jsutils.nim src/js/quickjs.nim \
-	src/js/tojs.nim $(twtstr)
+	src/js/tojs.nim $(twtstr) lib/quickjs/*
 test/nim/tlibregexp: $(cowstr) src/js/libregexp.nim src/utils/lrewrap.nim src/utils/opt.nim
 test/nim/tchahash: src/utils/chahash.nim
 test/nim/tchaos: $(chaos)

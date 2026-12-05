@@ -929,11 +929,11 @@ jsClassPublicDef(HTMLFormElement):
         root: this.asNode,
         match: isFormControl,
         invalid: true,
-        mode: cmTree
+        mode: cmTree,
+        name: cnElements
       )
       if collection != nil:
         collection.asCollectionLike.attach()
-        collection.setMagic(uint32(cnElements))
     collection
 
   proc getter(ctx: JSContext; this: HTMLFormElement; atom: JSAtom): JSValue
@@ -1187,11 +1187,11 @@ jsClassPublicDef(HTMLSelectElement):
       collection = jsNew HTMLOptionsCollectionObj(
         match: isOptionOfRoot,
         root: this.asNode,
-        invalid: true
+        invalid: true,
+        name: cnOptions
       )
       if collection != nil:
         collection.asCollectionLike.attach()
-        collection.setMagic(uint32(cnOptions))
     collection
 
   proc length(ctx: JSContext; this: HTMLSelectElement): uint32 {.jsfget.} =

@@ -41,13 +41,55 @@ proc testHooks() =
     other.s[0] = jsNew TestObj()
     test.other = other[0].other
 
+type
+  TestCycle = JSRef[TestCycleObj]
+
+  TestCycleObj = object
+    a: TestCycle
+    b: JSWeakRef[TestCycleObj]
+
+jsClassDef(TestCycle):
+  discard
+
+proc testWeak() =
+  var weak: JSWeakRef[TestObj]
+  block:
+    let test = jsNew TestObj()
+    weak = test.toWeak()
+    check weak[] == test
+  check weak[] == nil
+  block:
+    let obj = jsNew TestCycleObj()
+    obj.a = obj
+    obj.b = obj.toWeak()
+    check obj.b[] == obj
+  block:
+    let obj3 = jsNew TestCycleObj()
+    block:
+      let obj = jsNew TestCycleObj()
+      let obj2 = jsNew TestCycleObj(a: obj)
+      obj.a = obj2
+      obj.b = obj2.toWeak()
+      obj2.b = obj.toWeak()
+      obj3.b = obj2.toWeak()
+      check obj.b == obj2
+      check obj2.b == obj
+    # GC doesn't run yet (implementation detail but reliable, decref
+    # running GC would have curious consequences)
+    check obj3.b[] != nil
+    JS_RunGC(globalRuntime)
+    # now weak is cleared
+    check obj3.b[] == nil
+
 proc main() =
   let rt = newGlobalJSRuntime()
   let ctx = newJSContext(rt)
   check ctx.registerClass(TestDef) == fjOk
+  check ctx.registerClass(TestCycleDef) == fjOk
   testHooks()
+  testWeak()
   ctx.free()
   rt.free()
-  check count == 6
+  check count == 7
 
 main()

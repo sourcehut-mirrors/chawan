@@ -567,14 +567,14 @@ proc newBoxOrTakeCached(cached: CSSBox; display: CSSDisplay; node: StyledNode):
     return InlineBox(
       t: t,
       computed: node.computed,
-      elementPtr: cast[ptr ElementObj](node.element),
+      elementRef: node.element.toWeak(),
       pseudo: node.pseudo
     )
   else:
     return BlockBox(
       t: t,
       computed: node.computed,
-      elementPtr: cast[ptr ElementObj](node.element),
+      elementRef: node.element.toWeak(),
       pseudo: node.pseudo
     )
 
@@ -783,7 +783,7 @@ proc build(ctx: TreeContext; cached: CSSBox; styledNode: StyledNode;
     return InlineTextBox(
       t: cbtText,
       computed: styledNode.computed,
-      elementPtr: cast[ptr ElementObj](styledNode.element),
+      elementRef: styledNode.element.toWeak(),
       text: styledNode.text
     )
   of stBr:
@@ -792,7 +792,7 @@ proc build(ctx: TreeContext; cached: CSSBox; styledNode: StyledNode;
     return InlineNewLineBox(
       t: cbtText,
       computed: styledNode.computed,
-      elementPtr: cast[ptr ElementObj](styledNode.element)
+      elementRef: styledNode.element.toWeak()
     )
   of stCounter:
     let counter = ctx.counter(styledNode.counterName)
@@ -807,7 +807,7 @@ proc build(ctx: TreeContext; cached: CSSBox; styledNode: StyledNode;
     return InlineTextBox(
       t: cbtText,
       computed: styledNode.computed,
-      elementPtr: cast[ptr ElementObj](styledNode.element),
+      elementRef: styledNode.element.toWeak(),
       text: styledNode.counterStyle.listMarker(counter, addSuffix,
         ctx.linkHintChars[])
     )

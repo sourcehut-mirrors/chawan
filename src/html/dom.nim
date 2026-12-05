@@ -101,10 +101,10 @@ type
     tail: CSSStylesheet
 
   CachedURLImage* {.final.} = ref object of StrMapItem
-    window*: Window #TODO weak?
+    window*: JSWeakRef[WindowObj]
     expiry: int64
     loading: bool
-    shared*: seq[HTMLImageElement]
+    shared*: seq[JSWeakRef[HTMLImageElementObj]]
     bmp: NetworkBitmap
     cacheId: int
     subtype: Str
@@ -179,6 +179,7 @@ type
   ElementAccessor = JSRef[ElementAccessorObj]
 
   ElementAccessorObj = object of JSRootObj
+    name: StaticAtom
     nextAccessor: ElementAccessor
 
   NamedNodeMap = JSRef[NamedNodeMapObj]
@@ -251,9 +252,10 @@ type
   # these are stored inside the RootNode of root, keyed on root itself
   CollectionLikeObj = object of JSRootObj
     hcache: Hash
+    name*: CollectionName
     root*: Node
     # If not nil, this is a live collection.
-    document: ptr DocumentObj
+    document: JSWeakRef[DocumentObj]
 
   Collection* = JSRef[CollectionObj]
 
@@ -331,9 +333,10 @@ type
   NodeNil = JSNullRef[NodeObj]
 
   NodeObj = object of EventTargetObj
-    parentNode*: ParentNode
+    parentNode*: ParentNode #TODO could be weak, not sure if it's worth it
     internalNext: Node # either nextSibling, rootNode or ownerDocument
-    internalPrev: Node # either previousSibling or parentNode.lastChild
+    internalPrev: JSWeakRef[NodeObj] # either previousSibling or
+                                     # parentNode.lastChild
 
   ParentNode* = JSRef[ParentNodeObj]
 
@@ -390,7 +393,7 @@ type
     parserBlockingScript*: HTMLScriptElement
     internalFocus: Element
     internalTarget: Element
-    renderBlockingElements: seq[Element]
+    renderBlockingElements: seq[JSWeakRef[ElementObj]]
     uaSheetsHead: CSSStylesheet
     userSheetsHead: CSSStylesheet
     sheetTitle: Str
@@ -398,7 +401,7 @@ type
     liveCollections: seq[ptr CollectionLikeObj]
     liveCollectionsLoad: int
     customElements*: CustomElementRegistry
-    shadowHead: ShadowRoot
+    shadowHead: JSWeakRef[ShadowRootObj]
 
   XMLDocumentObj = object of DocumentObj
 
@@ -456,8 +459,8 @@ type
     declarative: bool
     unsetCustomElements: bool
     customElements: CustomElementRegistry
-    prev: ShadowRoot
-    next: ShadowRoot
+    prev: JSWeakRef[ShadowRootObj]
+    next: JSWeakRef[ShadowRootObj]
     #TODO onslotchange
 
   DocumentTypeObj = object of NodeObj
@@ -494,7 +497,6 @@ type
   Element* = JSRef[ElementObj]
 
   ElementObj* = object of ParentNodeObj
-    # magic is internalElIndex
     namespaceURI*: CAtom # 4
     tagName: CAtom # 8
     relayout*: set[PseudoElement] # 9
@@ -510,6 +512,8 @@ type
     computed*: CSSValues # 56
     box*: RootRef # 64, CSSBox
     accessorsHead: ElementAccessor # 72, JS-specific helper objects
+    internalElIndex: uint32 # 76
+    # 4: padding
 
   AttrDummyElementObj = object of ElementObj
 
@@ -674,7 +678,6 @@ proc insert*(parent: ParentNode; ctx: JSContext; node, before: Node;
 proc replaceAll(parent: ParentNode; ctx: JSContext; node: Node)
 proc replaceAll*(parent: ParentNode; ctx: JSContext; s: sink DOMString)
 proc firstChild(parent: ParentNode): lent Node
-proc lastChild*(parent: ParentNode): lent Node
 proc firstChildShadow(parent: ParentNode): lent Node
 proc nextSibling(node: Node): lent Node
 proc previousElementSiblingImpl(this: Node): Element
@@ -821,7 +824,6 @@ proc imageLoaded(bc: RootRef) {.importc: "cha_$1".}
 proc navigate(bc: RootRef; url: URL) {.importc: "cha_$1".}
 proc ensureLayout(bc: RootRef; element: Element) {.importc: "cha_$1".}
 proc clickCallback(bc: RootRef; element: HTMLElement) {.importc: "cha_$1".}
-proc unlinkElementBox(element: Element) {.importc: "cha_$1".}
 proc insertionStepsForm(element: Element) {.importc: "cha_$1".}
 proc removingStepsForm(element: Element) {.importc: "cha_$1".}
 proc movingStepsForm(element: Element) {.importc: "cha_$1".}
@@ -905,24 +907,24 @@ iterator shadowChildList*(node: ParentNode): Node {.inline.} =
 iterator rchildList*(node: ParentNode): Node {.inline.} =
   let first = node.firstChild
   if first != nil:
-    var it = first.internalPrev
+    var it {.cursor.} = first.internalPrev[]
     while true:
       yield it
       if it == first:
         break
-      it = it.internalPrev
+      it = it.internalPrev[]
 
 iterator precedingSiblings(node: Node): Node {.inline.} =
   let parent = node.parentNode
   if parent != nil:
     let first = parent.firstChild
     if node != first:
-      var it = node.internalPrev
+      var it {.cursor.} = node.internalPrev[]
       while true:
         yield it
         if it == first:
           break
-        it = it.internalPrev
+        it = it.internalPrev[]
 
 iterator subsequentSiblings(node: Node): Node {.inline.} =
   var it = node.internalNext
@@ -1374,7 +1376,8 @@ proc fireLoadTask(ctx: JSContext; env: JSTaskEnv): Opt[void] =
 
 proc loadImageFinish(opaque: RootRef; response: Response) =
   let cachedURL = CachedURLImage(opaque)
-  let window = move(cachedURL.window)
+  #TODO this won't work with iframes (window may be nil)
+  let window {.cursor.} = cachedURL.window[]
   let shared = move(cachedURL.shared)
   if response == nil:
     window.imageLoaded()
@@ -1399,18 +1402,19 @@ proc loadImageFinish(opaque: RootRef; response: Response) =
   )
   cachedURL.bmp = bmp
   for share in shared:
-    share.bitmap = bmp
-    share.asElement.invalidate()
-    #TODO fire error on error
-    if window.settings.scripting != smFalse:
-      discard window.jsctx.queueTask(jtsDOMManipulation, fireLoadTask, LoadEnv(
-        element: share
-      ))
+    let share {.cursor.} = share[]
+    if share != nil:
+      share.bitmap = bmp
+      share.asElement.invalidate()
+      #TODO fire error on error
+      if window.settings.scripting != smFalse:
+        discard window.jsctx.queueTask(jtsDOMManipulation, fireLoadTask,
+          LoadEnv(element: share))
   window.imageLoaded()
 
 proc loadImage0(opaque: RootRef; response: Response) =
   let cachedURL = CachedURLImage(opaque)
-  let window = cachedURL.window
+  let window {.cursor.} = cachedURL.window[]
   if response == nil:
     window.imageLoaded()
     return
@@ -1475,7 +1479,7 @@ proc loadImageFromCache(window: Window; image: HTMLImageElement; surl: Str):
     image.bitmap = cachedURL.bmp
     return true
   if cachedURL.loading:
-    cachedURL.shared.add(image)
+    cachedURL.shared.add(image.toWeak())
     return true
   false
 
@@ -1505,10 +1509,10 @@ proc loadImage*(window: Window; image: HTMLImageElement) =
   let cachedURL = CachedURLImage(
     s: move(surl),
     cacheId: -1,
-    window: window,
+    window: window.toWeak(),
     expiry: -1,
     loading: true,
-    shared: @[image]
+    shared: @[image.toWeak()]
   )
   window.imageURLCache.put(cachedURL)
   let headers = newHeaders(hgRequest, @{byteStr("Accept"): byteStr("*/*")})
@@ -1543,7 +1547,7 @@ proc windowChange*(window: Window) =
     sheet.windowChange(baseURL)
     sheet = sheet.next
   sheet = document.authorSheetsHead
-  var shadow = document.shadowHead
+  var shadow {.cursor.} = document.shadowHead[]
   while true:
     while sheet != nil:
       sheet.windowChange(baseURL)
@@ -1555,7 +1559,7 @@ proc windowChange*(window: Window) =
     if shadow == nil:
       break
     sheet = shadow.authorSheetsHead
-    shadow = shadow.next
+    shadow = shadow.next[]
 
 proc getComputedStyle0*(ctx: JSContext; window: Window; element: Element;
     pseudoElt: JSValueConst): Opt[CSSStyleDeclaration] =
@@ -1739,6 +1743,12 @@ when defined(debug):
     var buf = initGrowbuf()
     buf.serializeFragmentInner(node, ttUnknown, writeShadow = true)
     $buf
+
+template lastChild*(parent: ParentNode): Node =
+  var first {.cursor.} = parent.firstChild
+  if first != nil:
+    first = first.internalPrev[]
+  first
 
 proc document*(node: Node): Document =
   # Return the owner document, or node itself if it is a document.
@@ -2061,7 +2071,7 @@ proc removeNodeInternal(node: Node; parent: ParentNode;
       parent.setFirstChild(next)
     else:
       # no children left
-      prev = Node(nil)
+      prev = JSWeakRef[NodeObj].default
       parent.setFirstChild(Node(nil))
   else:
     if next != nil and next.parentNode != nil:
@@ -2073,7 +2083,7 @@ proc removeNodeInternal(node: Node; parent: ParentNode;
       # previous
       parent.firstChild.internalPrev = prev
     # either way, prev must link to next
-    prev.internalNext = next
+    prev[].internalNext = next
   node.internalNext = document.asNode
   node.parentNode = ParentNode(nil)
   let nodeAsElement = node as Element
@@ -2099,8 +2109,8 @@ proc removeNodeInternal(node: Node; parent: ParentNode;
     if parentAsElement != nil and next.parentNode == parent:
       # removed node was not the last one
       parentAsElement.flags.incl(efChildElIndicesInvalid)
-    nodeAsElement.setMagic(0)
-  prev
+    nodeAsElement.internalElIndex = 0
+  prev[]
 
 proc removeImpl(parent: ParentNode; ctx: JSContext; node: Node;
     suppressObservers: bool) =
@@ -2138,12 +2148,12 @@ proc removeImpl(parent: ParentNode; ctx: JSContext; node: Node;
     elif (let shadow = desc as ShadowRoot; shadow != nil):
       let prev = move(shadow.prev)
       let next = move(shadow.next)
-      if prev != nil:
-        prev.next = next
+      if prev[] != nil:
+        prev[].next = next
       else:
         document.shadowHead = next
-      if next != nil:
-        next.prev = prev
+      if next[] != nil:
+        next[].prev = prev
   #TODO transient registered observers
   if not suppressObservers:
     parent.queueTreeMutationRecord(ctx, [], [node], oldPreviousSibling,
@@ -2425,7 +2435,7 @@ proc getLiveCollection*(node: Node; name: CollectionName): CollectionLike =
   # Returns the live collection with magic `name' rooted at `node'.
   let document = node.document
   for collection in document.liveCollections(node):
-    if collection.getMagic() == uint32(name):
+    if collection.name == name:
       return collection
   CollectionLike(nil)
 
@@ -2501,7 +2511,7 @@ jsClassDef(Node):
   proc previousSibling*(node: Node): Node {.jsfget.} =
     if node.parentNode == nil or node == node.parentNode.firstChild:
       return Node(nil)
-    return node.internalPrev
+    return node.internalPrev[]
 
   proc ownerDocument(node: Node): Document {.jsfget.} =
     if node of Document:
@@ -2817,18 +2827,6 @@ proc setFirstChild(node: ParentNode; child: Node) =
   else:
     node.internalFirst = child
 
-proc lastChild*(parent: ParentNode): lent Node =
-  let first = parent.internalFirst
-  if first == nil:
-    return parent.internalFirst
-  if first.parentNode == nil:
-    # skip shadow root
-    let next = first.internalNext
-    if next == nil:
-      return first.internalNext
-    return next.internalPrev
-  return first.internalPrev
-
 proc lastChildBefore*(parent: ParentNode; before: Node): Node =
   if before != nil:
     before.previousSibling
@@ -2922,7 +2920,7 @@ proc getParamCollection(root: ParentNode; name: CollectionName; param: CAtom;
     param2 = CAtomNull): Collection =
   let document = root.asNode.document
   for collection in document.liveCollections(root.asNode):
-    if collection.getMagic() == uint32(name):
+    if collection.name == name:
       let collection = collection as Collection
       if collection.atoms[0] == param and
           (param2 == CAtomNull or collection.atoms[1] == param2):
@@ -2979,20 +2977,20 @@ proc insertNodeInternal(parent: ParentNode; node, before: Node;
     let first = parent.firstChild
     if first != nil:
       let last = first.internalPrev
-      last.internalNext = node
+      last[].internalNext = node
       node.internalPrev = last
-      first.internalPrev = node
+      first.internalPrev = node.toWeak()
     else:
       parent.setFirstChild(node)
-      node.internalPrev = node
+      node.internalPrev = node.toWeak()
   else:
     node.internalNext = before
     let prev = move(before.internalPrev)
-    if prev.internalNext == before and prev.parentNode != nil:
+    if prev[].internalNext == before and prev[].parentNode != nil:
       # prev is neither the last sibling, nor a shadow root
-      prev.internalNext = node
+      prev[].internalNext = node
     node.internalPrev = prev
-    before.internalPrev = node
+    before.internalPrev = node.toWeak()
     if before == parent.firstChild:
       parent.setFirstChild(node)
   node.parentNode = parent
@@ -3001,9 +2999,9 @@ proc insertNodeInternal(parent: ParentNode; node, before: Node;
     if before != nil and parentAsElement != nil:
       parentAsElement.flags.incl(efChildElIndicesInvalid)
     elif (let prev = nodeAsElement.previousElementSibling; prev != nil):
-      nodeAsElement.setMagic(prev.getMagic() + 1)
+      nodeAsElement.internalElIndex = prev.internalElIndex + 1
     else:
-      nodeAsElement.setMagic(0)
+      nodeAsElement.internalElIndex = 0
   if parentAsElement != nil and parentAsElement.tagType == ttDetails:
     let shadow = parentAsElement.shadowRoot
     if shadow != nil:
@@ -3053,14 +3051,15 @@ proc insert1(parent: ParentNode; ctx: JSContext; node, before: Node;
       else:
         discard #TODO try to upgrade (custom elements)
     elif (let shadow = desc as ShadowRoot; shadow != nil):
-      let customElements = shadow.customElements
-      if customElements != nil and customElements.scoped:
-        customElements.addScopedDocument(parentDocument)
-      let next = move(parentDocument.shadowHead)
-      if next != nil:
-        next.prev = shadow
-      shadow.next = next
-      parentDocument.shadowHead = shadow
+      if parent.asNode.isConnected():
+        let customElements = shadow.customElements
+        if customElements != nil and customElements.scoped:
+          customElements.addScopedDocument(parentDocument)
+        let next = move(parentDocument.shadowHead)
+        if next[] != nil:
+          next[].prev = shadow.toWeak()
+        shadow.next = next
+        parentDocument.shadowHead = shadow.toWeak()
 
 # WARNING ditto
 proc insert0(parent: ParentNode; ctx: JSContext; nodes: openArray[Node];
@@ -3307,7 +3306,7 @@ proc populateCollection(this: Collection) =
 
 proc refreshCollection(this: Collection) =
   if this.invalid:
-    chaAssert this.document != nil
+    chaAssert this.document[] != nil
     this.snapshot.setLen(0)
     this.populateCollection()
     this.invalid = false
@@ -3325,7 +3324,7 @@ proc attach*(collection: CollectionLike) =
   document.addLiveCollection(collection)
 
 proc newEmptyNodeList(): NodeList =
-  jsNew NodeListObj(match: nil, document: nil)
+  jsNew NodeListObj()
 
 proc newNodeList(nodes: openArray[Node]): NodeList =
   let list = newEmptyNodeList()
@@ -3339,11 +3338,11 @@ proc newHTMLCollection(root: Node; match: CollectionMatchFun;
     mode: mode,
     match: match,
     root: root,
-    invalid: true
+    invalid: true,
+    name: name
   )
   if this != nil:
     this.asCollectionLike.attach()
-    this.setMagic(uint32(name))
   this
 
 proc newNodeList(root: Node; match: CollectionMatchFun; mode: CollectionMode;
@@ -3353,20 +3352,21 @@ proc newNodeList(root: Node; match: CollectionMatchFun; mode: CollectionMode;
     mode: mode,
     match: match,
     root: root,
-    invalid: true
+    invalid: true,
+    name: name
   )
   if this != nil:
     this.asCollectionLike.attach()
-    this.setMagic(uint32(name))
   this
 
 jsClassDef(CollectionLike): # fake class
   proc finalize(rt: JSRuntime; collection: CollectionLike) {.jsfin.} =
-    if collection.document != nil:
+    let document {.cursor.} = collection.document[]
+    if document != nil:
       # Note that document may point to a zombie object; in that case
       # the liveCollections seq is automatically cleared, and this won't
       # do anything.
-      cast[Document](collection.document).removeLiveCollection(collection)
+      document.removeLiveCollection(collection)
 
 jsClassDef(Collection): # fake class
   jsextends CollectionLikeDef
@@ -3573,7 +3573,7 @@ proc addLiveCollection(document: Document; collection: CollectionLike) =
       document.addLiveCollection0(it)
   inc document.liveCollectionsLoad
   collection.hcache = hash(cast[pointer](collection.root))
-  collection.document = addr document[]
+  collection.document = document.toWeak()
   document.addLiveCollection0(addr collection[])
 
 proc removeLiveCollection(document: Document; collection: CollectionLike) =
@@ -3905,11 +3905,6 @@ jsClassPublicDef(Document):
   jsget Document, contentType
   jsget Document, window, "defaultView"
   jsget Document, currentScript
-
-  proc mark(rt: JSRuntime; document: Document; markFunc: JS_MarkFunc)
-      {.jsmark.} =
-    for element in document.renderBlockingElements:
-      rt.markObj(element, markFunc)
 
   proc newDocument(ctx: JSContext): Document {.jsctor.} =
     let global = ctx.getWindow()
@@ -4684,11 +4679,8 @@ jsClassRawForward(TreeWalkerDef, "TreeWalker"):
     ok(Node(nil))
 
 # DOMTokenList
-proc localName(this: DOMTokenList): StaticAtom =
-  StaticAtom(this.getMagic())
-
 proc update(this: DOMTokenList; ctx: JSContext; value: sink Str) =
-  this.element.setAttr(ctx, this.localName, value.asDOMString)
+  this.element.setAttr(ctx, this.name, value.asDOMString)
 
 proc validateDOMTokens(ctx: JSContext; toks: varargs[CAtom]): Opt[void] =
   for tok in toks:
@@ -4796,7 +4788,7 @@ jsClassDef(DOMTokenList):
 
   proc supports(ctx: JSContext; this: DOMTokenList; token: DOMString): JSValue
       {.jsfunc.} =
-    case this.localName
+    case this.name
     of satRel:
       const SupportedTokens = [satAlternate, satStylesheet]
       let lower = token.asStr.toLowerAscii()
@@ -5190,14 +5182,14 @@ proc findAttrNS(element: Element; namespace, localName: CAtom): uint32 =
 proc getAccessor(element: Element; magic: StaticAtom): ElementAccessor =
   var it = element.accessorsHead
   while it != nil:
-    if it.getMagic() == uint32(magic):
+    if it.name == magic:
       return it
     it = it.nextAccessor
   ElementAccessor(nil)
 
 proc addAccessor(element: Element; accessor: ElementAccessor;
     name: StaticAtom) =
-  accessor.setMagic(uint32(name))
+  accessor.name = name
   accessor.nextAccessor = move(element.accessorsHead)
   element.accessorsHead = accessor
 
@@ -5591,10 +5583,10 @@ proc elIndex*(this: Element): uint32 =
   if efChildElIndicesInvalid in parent.flags:
     var n = 0'u32
     for element in parent.asParentNode.elementList:
-      element.setMagic(n)
+      element.internalElIndex = n
       inc n
     parent.flags.excl(efChildElIndicesInvalid)
-  return this.getMagic()
+  return this.internalElIndex
 
 proc isPreviousSiblingOf*(this, other: Element): bool =
   return this.parentNode == other.parentNode and this.elIndex <= other.elIndex
@@ -5627,6 +5619,14 @@ proc newElement*(document: Document; ctx: JSContext; localName: CAtom;
   let tagName = localName.toStr().toUpperAscii().toAtom()
   return document.newElement(ctx, localName, namespace.view(), tagName)
 
+proc findRenderBlocking(document: Document; element: Element): int =
+  var i = 0
+  while i < document.renderBlockingElements.len:
+    if document.renderBlockingElements[i] == element:
+      return i
+    inc i
+  -1
+
 proc isRenderBlocking(element: Element): bool =
   if element.attr(satBlocking).containsToken("render"):
     return true
@@ -5640,7 +5640,7 @@ proc isRenderBlocking(element: Element): bool =
 proc blockRendering(element: Element) =
   let document = element.asNode.document
   if document.contentType == satTextHtml and document.findFirst(ttBody) == nil:
-    document.renderBlockingElements.add(element)
+    document.renderBlockingElements.add(element.toWeak())
 
 proc invalidate*(element: Element) =
   element.asNode.document.invalid = true
@@ -5717,7 +5717,6 @@ proc insertionSteps(element: Element; ctx: JSContext;
 proc removingSteps(element: Element; oldRootNode: RootNode) =
   # We'll have to restyle on insert anyway, so don't keep style/layout data
   # alive for out-of-tree elements.
-  unlinkElementBox(element)
   element.box = nil
   element.computed = nil
   if (let element = element as SheetElement; element != nil):
@@ -5729,7 +5728,6 @@ proc removingSteps(element: Element; oldRootNode: RootNode) =
 
 proc movingSteps(element: Element; isSubtreeRoot: bool;
     oldParent: ParentNode) =
-  unlinkElementBox(element)
   element.box = nil
   element.computed = nil
   if (let element = element as SheetElement; element != nil):
@@ -5953,9 +5951,6 @@ jsClassPublicDef(Element):
   jsget Element, localName
   jsget Element, id
   jsget Element, tagName
-
-  proc finalize(rt: JSRuntime; element: Element) {.jsfin.} =
-    unlinkElementBox(element)
 
   proc getClassList(this: Element): DOMTokenList {.jsnfget: "classList".} =
     this.getDOMTokenList(this.classList, satClass)
@@ -7792,9 +7787,9 @@ proc execute*(element: HTMLScriptElement) =
   let window = document.window #TODO this is wrong
   if document != element.preparationTimeDocument or window == nil:
     return
-  let i = document.renderBlockingElements.find(element)
+  let i = document.findRenderBlocking(element.asElement)
   if i >= 0:
-    document.renderBlockingElements.delete(i)
+    document.renderBlockingElements.del(i)
   #TODO this should work eventually (when module & importmap are implemented)
   #chaAssert element.scriptResult != nil
   if element.scriptResult == nil:
@@ -7906,7 +7901,7 @@ proc prepare*(element: HTMLScriptElement; ctx: JSContext) =
     if element.asElement.isRenderBlocking():
       element.asElement.blockRendering()
     element.delayingTheLoadEvent = true
-    if element.asElement in document.renderBlockingElements:
+    if document.findRenderBlocking(element.asElement) >= 0:
       options.renderBlocking = true
     if element.scriptType == stClassic:
       response = element.fetchClassicScript(url, classicCORS, markAsReady)

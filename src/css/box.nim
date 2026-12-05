@@ -168,7 +168,7 @@ type
     positioned*: bool # set if we participate in positioned layout
     render*: BoxRenderState # render output
     computed*: CSSValues
-    elementPtr*: ptr ElementObj
+    elementRef*: JSWeakRef[ElementObj]
 
   CSSAbsolute* {.acyclic.} = ref object
     box*: BlockBox
@@ -338,7 +338,7 @@ proc newDOMRect(offset: Offset; size: Size): DOMRect =
   )
 
 template element*(box: CSSBox): Element =
-  cast[Element](box.elementPtr)
+  box.elementRef[]
 
 proc getClientRects(res: var seq[DOMRect]; box: CSSBox;
     firstOnly, blockOnly: bool) =
@@ -355,27 +355,6 @@ proc getClientRects(res: var seq[DOMRect]; box: CSSBox;
     for it in ibox.children:
       if it.element == box.element and it of InlineBox:
         res.getClientRects(it, firstOnly, false)
-
-proc unlinkElementBoxRecurse(box: CSSBox; element: Element) =
-  if box.element == element:
-    box.elementPtr = nil
-    for child in box.children:
-      unlinkElementBoxRecurse(box, element)
-
-proc unlinkElementBox(element: Element) {.exportc: "cha_$1".} =
-  if element.box != nil:
-    let box = CSSBox(element.box)
-    box.elementPtr = nil
-    # Ensure that any anonymous parent & child boxes lose the element
-    # reference as well.
-    var parent = box
-    while parent != nil:
-      if parent.element != element:
-        break
-      parent.elementPtr = nil
-      parent = parent.parent
-    for child in box.children:
-      unlinkElementBoxRecurse(child, element)
 
 proc getClientRects(element: Element; firstOnly, blockOnly: bool):
     seq[DOMRect] {.exportc: "cha_$1".} =

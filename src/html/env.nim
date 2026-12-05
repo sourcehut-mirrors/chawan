@@ -44,7 +44,6 @@ import utils/assert
 import utils/chaos
 import utils/cowstr
 import utils/opt
-import utils/tabutil
 import utils/twtstr
 
 type JSFetchOpaque {.final.} = ref object of RootObj
@@ -768,16 +767,6 @@ jsClassDef(Window):
 
   proc mark(rt: JSRuntime; window: Window; markFunc: JS_MarkFunc) {.jsmark.} =
     rt.mark(window.settings.moduleMap, markFunc)
-    for it in window.imageURLCache:
-      let cachedURL = CachedURLImage(it)
-      rt.markObj(cachedURL.window, markFunc)
-      for img in cachedURL.shared:
-        rt.markObj(img, markFunc)
-    for it in window.svgCache:
-      let cachedSvg = CachedSVG(it)
-      rt.markObj(cachedSvg.window, markFunc)
-      for svg in cachedSvg.shared:
-        rt.markObj(svg, markFunc)
     if window.loader != nil:
       for data in window.loader.data:
         let opaque = if data of ConnectData:

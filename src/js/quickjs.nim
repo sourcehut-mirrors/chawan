@@ -703,9 +703,11 @@ proc JS_FreeForeignObjectGC*(rt: JSRuntime; p: pointer)
 proc JS_GetForeignClassID*(p: pointer): JSClassID
 proc JS_GetForeignOpaque*(rt: JSRuntime; p: pointer): pointer
 proc JS_SetForeignOpaque*(rt: JSRuntime; p: pointer; val: JSValue)
-proc JS_GetForeignMagic*(p: pointer): uint32
-proc JS_SetForeignMagic*(p: pointer; val: uint32)
 proc JS_GetForeignObjectRefs*(p: pointer): cint {.importc.}
+proc JS_AddForeignWeakRef*(rt: JSRuntime; p: pointer): pointer
+proc JS_RemoveForeignWeakRef*(rt: JSRuntime; p: pointer)
+proc JS_DerefForeignWeakRef*(p: pointer): pointer
+
 proc JS_GetRegExpBytecode*(ctx: JSContext; obj: JSValueConst; plen: var cint):
   ptr uint8
 proc JS_ThrowTypeErrorOrFalse*(ctx: JSContext; flags: cint; fmt: cstring):

@@ -48,6 +48,35 @@ proc `=dup`*[T](r: JSRef[T]): JSRef[T] {.
 proc `=sink`*[T](dest: var JSRef[T]; r: JSRef[T]) {.
   importc: "cha_jsSink", header: "quickjs-aux.h".}
 
+type
+  JSWeakRef*[T] = object
+    p: ptr T
+
+proc `=destroy`*[T](r: var JSWeakRef[T]) =
+  if r.p != nil:
+    JS_RemoveForeignWeakRef(globalRuntime, r.p)
+
+proc `=copy`*[T](dest: var JSWeakRef[T]; r: JSWeakRef[T]) =
+  let rp = r.p
+  if dest.p != rp:
+    if dest.p != nil:
+      JS_RemoveForeignWeakRef(globalRuntime, dest.p)
+    if rp != nil:
+      dest.p = cast[ptr T](JS_AddForeignWeakRef(globalRuntime, rp))
+    else:
+      dest.p = nil
+
+proc `=sink`*[T](dest: var JSWeakRef[T]; r: JSWeakRef[T]) =
+  `=destroy`(dest)
+  dest.p = r.p
+
+proc `=dup`*[T](r: JSWeakRef[T]): JSWeakRef[T] =
+  let p = if r.p != nil:
+    cast[ptr T](JS_AddForeignWeakRef(globalRuntime, r.p))
+  else:
+    nil
+  JSWeakRef[T](p: p)
+
 type JSRootRef* = JSRef[JSRootObj]
 
 template asRootRef*[T: JSRootObj](r: JSRef[T]): JSRootRef =
@@ -55,12 +84,6 @@ template asRootRef*[T: JSRootObj](r: JSRef[T]): JSRootRef =
 
 template markObj*[T](rt: JSRuntime; r: JSRef[T]; markFunc: JS_MarkFunc) =
   JS_MarkForeignObject(rt, dotGet(ptr T, r), markFunc)
-
-template setMagic*[T](r: JSRef[T]; magic: uint32) =
-  JS_SetForeignMagic(dotGet(ptr T, r), magic)
-
-template getMagic*[T](r: JSRef[T]): uint32 =
-  JS_GetForeignMagic(dotGet(ptr T, r))
 
 proc jsNew0(p: ptr pointer; class: JSClassID; size: csize_t) =
   chaDebugAssert class != JS_INVALID_CLASS_ID
@@ -141,5 +164,22 @@ proc asImpl(p: pointer; classid: JSClassID): pointer =
 template `as`*[T; U: T](r: JSRef[T]; u: typedesc[JSRef[U]]): JSRef[U] =
   mixin getClassID
   cast[u](asImpl(dotGet(ptr T, r), getClassID(JSRef[U])))
+
+template `[]`*[T](r: JSWeakRef[T]): JSRef[T] =
+  cast[JSRef[T]](JS_DerefForeignWeakRef(r.p))
+
+template toWeak*[T](r: JSRef[T]): JSWeakRef[T] =
+  JSWeakRef[T](
+    p: cast[ptr T](JS_AddForeignWeakRef(globalRuntime, dotGet(ptr T, r)))
+  )
+
+# Assumes either weak is alive, or the ref is not nil.
+# This is not 100% correct, but the "JSRef(nil) == dead weak ref" identity
+# is more of an accident than something to be relied on.
+template `==`*[T](t1: JSRef[T]; t2: JSWeakRef[T]): bool =
+  dotGet(ptr T, t1) == t2.p
+
+template `==`*[T](t1: JSWeakRef[T]; t2: JSRef[T]): bool =
+  t1.p == dotGet(ptr T, t2)
 
 {.pop.}

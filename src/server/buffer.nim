@@ -1763,6 +1763,7 @@ proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
     bc.window.bc = nil # break cycle
     ctx = bc.window.jsctx
   deinitCAtomFactory()
+  history.clear()
   let rt = JS_GetRuntime(ctx)
   ctx.logPromises(chaStderr)
   ctx.free()

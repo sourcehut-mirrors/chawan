@@ -1106,9 +1106,11 @@ typedef struct JSMapState {
 typedef struct JSForeignObject {
     JSGCObjectHeader header;
     uint16_t class_id;
-    uint16_t free_mark;
-    uint32_t magic;
-    uint8_t data[];
+    uint16_t unused;
+    /* works like JSObject, except we don't keep track of the refs
+       themselves */
+    uint32_t weakref_count;
+    __attribute__((aligned(JS_MALLOC_ALIGN))) uint8_t data[];
 } JSForeignObject;
 
 enum {
@@ -1283,6 +1285,7 @@ static JSValue JS_ToObjectFree(JSContext *ctx, JSValue val);
 static JSProperty *add_property(JSContext *ctx,
                                 JSObject *p, JSAtom prop, int prop_flags);
 static void free_property(JSRuntime *rt, JSProperty *pr, int prop_flags);
+static void free_zero_refcount(JSRuntime *rt);
 static int JS_ToBigInt64Free(JSContext *ctx, int64_t *pres, JSValue val);
 JSValue JS_ThrowOutOfMemory(JSContext *ctx);
 static JSValue JS_ThrowTypeErrorRevokedProxy(JSContext *ctx);
@@ -6798,35 +6801,69 @@ static void free_object(JSRuntime *rt, JSObject *p)
     }
 }
 
-static void no_inline free_foreign_object(JSRuntime *rt, JSForeignObject *p)
+static inline JSGCObjectHeader *js_foreign_opaque(JSForeignObject *obj)
+{
+    if (obj->header.link.prev)
+        return &obj->header;
+    return (JSGCObjectHeader *)obj->header.link.next;
+}
+
+static void free_foreign_object_memory(JSRuntime *rt, JSForeignObject *obj,
+                                       JSGCObjectHeader *gh)
+{
+    if (rt->gc_phase == JS_GC_PHASE_REMOVE_CYCLES) {
+        if (js_rc(gh)->ref_count == 0 && obj->weakref_count == 0) {
+            js_free_rt(rt, obj);
+        } else {
+            /* the object is it is still accessible from other finalizers;
+               remove association with the JSObject and disarm finalizer */
+            obj->class_id = 0;
+            js_rc(obj)->ref_count = 0;
+            js_rc(obj)->mark = 1; /* we don't want weak refs to free us yet */
+            list_add_tail(&obj->header.link, &rt->gc_zero_ref_count_list);
+        }
+    } else {
+        if (obj->weakref_count == 0) {
+            js_free_rt(rt, obj);
+        } else {
+            /* ref_count may be stuck at 1, unset it */
+            js_rc(obj)->ref_count = 0;
+            js_rc(obj)->mark = 0;
+        }
+    }
+}
+
+static void free_foreign_object(JSRuntime *rt, JSForeignObject *obj)
 {
     JSClassFinalizer *finalizer;
-    JSGCObjectHeader *header = &p->header;
 
-    if (p->free_mark) {
-        /* freeing a cycle; temporarily restore refc */
-        js_rc(p)->ref_count++;
-        return;
-    }
-    p->free_mark = 1; /* used to tell the object is invalid when
-                         freeing cycles */
+    assert(obj->header.link.prev != NULL);
+    finalizer = rt->class_array[obj->class_id].finalizer;
+    if (finalizer)
+        (*finalizer)(rt, JS_MKPTR(JS_TAG_FOREIGN_OBJ, obj->data));
 
-    if (p->header.link.prev != NULL) {
-        finalizer = rt->class_array[p->class_id].finalizer;
-        if (finalizer)
-            (*finalizer)(rt, JS_MKPTR(JS_TAG_FOREIGN_OBJ, p->data));
+    remove_gc_object(&obj->header);
+    free_foreign_object_memory(rt, obj, &obj->header);
+}
 
-        /* fail safe */
-        p->class_id = 0;
+/* Note: without no_inline, clang will happily inline this into
+   JS_FreeForeignObject, and then the latter becomes too large for the
+   decref to be inlined, slowing down all refcounting code.
+   (An alternative solution would be to force inline the whole thing,
+   but that bloats code too much.) */
+static no_inline void free_foreign_object2(JSRuntime *rt, JSForeignObject *obj)
+{
+    JSGCObjectHeader *gch;
 
-        remove_gc_object(header);
-        if (rt->gc_phase == JS_GC_PHASE_REMOVE_CYCLES &&
-            js_rc(p)->ref_count != 0)
-            list_add_tail(&header->link, &rt->gc_zero_ref_count_list);
-        else
-            js_free_rt(rt, p);
-    } else {
-        __JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, p->header.link.next));
+    if (rt->gc_phase != JS_GC_PHASE_REMOVE_CYCLES) {
+        gch = js_foreign_opaque(obj);
+        list_del(&gch->link);
+        list_add(&gch->link, &rt->gc_zero_ref_count_list);
+        js_rc(gch)->mark = 1; /* indicate that the object is about to be freed */
+        js_rc(obj)->mark = 1; /* ditto */
+        if (rt->gc_phase == JS_GC_PHASE_NONE) {
+            free_zero_refcount(rt);
+        }
     }
 }
 
@@ -6848,13 +6885,6 @@ void *JS_NewForeignObject(JSRuntime *rt, JSClassID class_id, size_t size)
     obj->class_id = class_id;
     add_gc_object(rt, &obj->header, JS_GC_OBJ_TYPE_FOREIGN);
     return obj->data;
-}
-
-static inline JSGCObjectHeader *js_foreign_opaque(JSForeignObject *obj)
-{
-    if (obj->header.link.prev)
-        return &obj->header;
-    return (JSGCObjectHeader *)obj->header.link.next;
 }
 
 void *JS_DupForeignObject(JSRuntime *rt, void *p)
@@ -6888,7 +6918,7 @@ void JS_FreeForeignObject(JSRuntime *rt, void *p)
     if (p) {
         obj = js_data_to_foreign(p);
         if (--js_rc(js_foreign_opaque(obj))->ref_count <= 0)
-            free_foreign_object(rt, obj);
+            free_foreign_object2(rt, obj);
     }
 }
 
@@ -6897,16 +6927,39 @@ void JS_FreeForeignObjectMemory(JSRuntime *rt, void *p)
     JSForeignObject *obj = js_data_to_foreign(p);
     JSGCObjectHeader *gh = js_foreign_opaque(obj);
 
-    if (rt->gc_phase == JS_GC_PHASE_REMOVE_CYCLES && js_rc(gh)->ref_count != 0) {
-        /* the object is it is still accessible from other finalizers;
-           remove association with the JSObject and disarm finalizer */
-        obj->class_id = 0;
-        obj->free_mark = 1;
-        js_rc(obj)->ref_count = 0;
-        list_add_tail(&obj->header.link, &rt->gc_zero_ref_count_list);
-    } else {
+    /* XXX: remove this function somehow */
+    free_foreign_object_memory(rt, obj, gh);
+}
+
+void *JS_AddForeignWeakRef(JSRuntime *rt, void *p)
+{
+    JSForeignObject *obj = js_data_to_foreign(p);
+
+    obj->weakref_count++;
+    return p;
+}
+
+void JS_RemoveForeignWeakRef(JSRuntime *rt, void *p)
+{
+    JSForeignObject *obj = js_data_to_foreign(p);
+
+    /* if mark is 1, then object is in the list to be freed, so
+       it must not be freed here */
+    if (--obj->weakref_count == 0 && js_rc(obj)->ref_count == 0 &&
+        js_rc(obj)->mark == 0)
         js_free_rt(rt, obj);
+}
+
+void *JS_DerefForeignWeakRef(void *p)
+{
+    if (p != NULL) {
+        JSForeignObject *obj = js_data_to_foreign(p);
+
+        if (js_rc(obj)->ref_count == 0)
+            return NULL;
+        return p;
     }
+    return p;
 }
 
 JSClassID JS_GetForeignClassID(void *p)
@@ -6937,20 +6990,6 @@ void JS_SetForeignOpaque(JSRuntime *rt, void *p, JSValue val)
     js_rc(obj)->ref_count = 1;
     remove_gc_object(&obj->header);
     obj->header.link.next = (struct list_head *)&jsobj->header;
-}
-
-void JS_SetForeignMagic(void *p, uint32_t magic)
-{
-    JSForeignObject *obj = js_data_to_foreign(p);
-
-    obj->magic = magic;
-}
-
-uint32_t JS_GetForeignMagic(void *p)
-{
-    JSForeignObject *obj = js_data_to_foreign(p);
-
-    return obj->magic;
 }
 
 static void free_gc_object(JSRuntime *rt, JSGCObjectHeader *gp)
@@ -7377,8 +7416,10 @@ static void gc_free_cycles(JSRuntime *rt)
                js_rc(p)->gc_obj_type == JS_GC_OBJ_TYPE_ASYNC_FUNCTION ||
                js_rc(p)->gc_obj_type == JS_GC_OBJ_TYPE_MODULE ||
                js_rc(p)->gc_obj_type == JS_GC_OBJ_TYPE_FOREIGN);
-        if (js_rc(p)->gc_obj_type == JS_GC_OBJ_TYPE_JS_OBJECT &&
-            ((JSObject *)p)->weakref_count != 0) {
+        if ((js_rc(p)->gc_obj_type == JS_GC_OBJ_TYPE_JS_OBJECT &&
+            ((JSObject *)p)->weakref_count != 0) ||
+            (js_rc(p)->gc_obj_type == JS_GC_OBJ_TYPE_FOREIGN &&
+            ((JSForeignObject *)p)->weakref_count != 0)) {
             /* keep the object because there are weak references to it */
             js_rc(p)->mark = 0;
         } else {

@@ -806,6 +806,9 @@ uint32_t JS_GetForeignMagic(void *p);
 void JS_SetForeignMagic(void *p, uint32_t magic);
 int JS_GetForeignObjectRefs(void *p); /* debug */
 JSClassID JS_GetForeignClassID(void *p);
+void *JS_AddForeignWeakRef(JSRuntime *rt, void *p);
+void JS_RemoveForeignWeakRef(JSRuntime *rt, void *p);
+void *JS_DerefForeignWeakRef(void *p);
 
 JSValue JS_NewObjectProtoClass(JSContext *ctx, JSValueConst proto, JSClassID class_id);
 JSValue JS_NewObjectClass(JSContext *ctx, int class_id);

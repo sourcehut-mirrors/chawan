@@ -23,8 +23,9 @@ import utils/tabutil
 
 type
   CachedSVG* {.final.} = ref object of StrMapItem
-    window*: Window #TODO weak?
-    shared*: seq[SVGSVGElement] # elements that serialize to the same string
+    window*: JSWeakRef[WindowObj]
+    shared*: seq[JSWeakRef[SVGSVGElementObj]] # elements that serialize to
+                                              # the same string
     bmp: NetworkBitmap
     cacheId: int
     imageId: int
@@ -86,7 +87,8 @@ proc getBitmapSVG(element: Element): NetworkBitmap {.exportc: "cha_$1".} =
 # Window extensions
 proc loadSVGFinish(opaque: RootRef; response: Response) =
   let env = CachedSVG(opaque)
-  let window = move(env.window)
+  #TODO this won't work with iframes (window may be nil)
+  let window {.cursor.} = env.window[]
   if response == nil: # no SVG module; give up
     window.imageLoaded()
     return
@@ -109,8 +111,10 @@ proc loadSVGFinish(opaque: RootRef; response: Response) =
     vector: true
   )
   for svg in env.shared:
-    svg.bitmap = bitmap
-    svg.asElement.invalidate()
+    let svg {.cursor.} = svg[]
+    if svg != nil:
+      svg.bitmap = bitmap
+      svg.asElement.invalidate()
   window.imageLoaded()
 
 proc loadSVG*(window: Window; svg: SVGSVGElement) =
@@ -131,7 +135,7 @@ proc loadSVG*(window: Window; svg: SVGSVGElement) =
       if svg.bitmap != nil: # already decoded
         svg.asElement.invalidate()
       else: # tell me when you're done
-        item.shared.add(svg)
+        item.shared.add(svg.toWeak())
       return
   let imageId = window.getImageId()
   let loader = window.loader
@@ -153,8 +157,8 @@ proc loadSVG*(window: Window; svg: SVGSVGElement) =
     internal = true
   )
   let env = CachedSVG(
-    window: window,
-    shared: @[svg],
+    window: window.toWeak(),
+    shared: @[svg.toWeak()],
     cacheId: cacheId,
     imageId: imageId
   )
