@@ -230,26 +230,8 @@ proc getContentType(this: XMLHttpRequest): Str =
     return this.contentTypeOverride
   return this.response.getContentType()
 
-proc ptrify(s: var Growbuf):
-    tuple[opaque: pointer; p: ptr UncheckedArray[uint8]] =
-  if s.len == 0:
-    return (nil, nil)
-  #TODO could get rid of the ref
-  var sr = new(Growbuf)
-  sr[] = move(s)
-  GC_ref(sr)
-  return (cast[pointer](sr), cast[ptr UncheckedArray[uint8]](addr sr[][0]))
-
-proc deallocPtrified(p: pointer) =
-  if p != nil:
-    let sr = cast[ref Growbuf](p)
-    GC_unref(sr)
-
 proc abufFree(rt: JSRuntime; opaque, p: pointer) {.cdecl.} =
-  deallocPtrified(opaque)
-
-proc blobFree(opaque, p: pointer) {.nimcall.} =
-  deallocPtrified(opaque)
+  deallocGrowbuf(opaque, p)
 
 jsClassDef(XMLHttpRequest):
   jsextends XMLHttpRequestEventTargetDef
@@ -504,12 +486,12 @@ jsClassDef(XMLHttpRequest):
       let res = case this.responseType
       of xhrtArraybuffer:
         let len = csize_t(this.received.len)
-        let (opaque, p) = this.received.ptrify()
-        JS_NewArrayBuffer(ctx, p, len, abufFree, opaque, JS_BOOL(0))
+        let p = cast[ptr UncheckedArray[uint8]](movePtr(this.received))
+        JS_NewArrayBuffer(ctx, p, len, abufFree, nil, JS_BOOL(0))
       of xhrtBlob:
         let len = this.received.len
-        let (opaque, p) = this.received.ptrify()
-        let blob = newBlob(p, len, this.getContentType(), blobFree, opaque)
+        let p = cast[ptr UncheckedArray[uint8]](movePtr(this.received))
+        let blob = newBlob(p, len, this.getContentType(), deallocGrowbuf)
         ctx.toJSNew(blob)
       of xhrtDocument:
         #TODO this is certainly not compliant

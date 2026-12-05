@@ -1291,10 +1291,13 @@ proc initGrowbuf*(src: Growbuf): Growbuf =
   move(buf)
 
 proc deallocGrowbuf*(opaque, p: pointer) =
-  #TODO this shouldn't be needed
   if p != nil:
     let p2 = cast[pointer](cast[uint](p) - uint(offsetOf(HeapStr, p)))
     dealloc(p2)
+
+proc movePtr*(buf: var Growbuf): ptr UncheckedArray[char] =
+  buf.ilen = 0
+  return move(buf.p)
 
 proc add*(dst: var Growbuf; src: openArray[char]) =
   let srcLen = src.len
