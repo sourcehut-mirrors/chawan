@@ -1747,10 +1747,10 @@ proc parseANSI(ctx: var CSSParser): Opt[CSSColor] =
     ]
     for i, it in NameTable.mypairs:
       if it.equalsIgnoreCase(name):
-        var i = int(i)
+        var u = uint8(i)
         if bright:
-          i += 8
-        return ok(ANSIColor(i).cssColor())
+          u += 8
+        return ok(ANSIColor(u).cssColor())
   else: discard
   return err()
 
