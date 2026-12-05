@@ -189,14 +189,13 @@ var buf2 {.noinit.}: array[1234, char] # when you don't need 0-initialization
 Note that the second example is unsafe and doesn't work with GC'ed types,
 so don't use it unless you know what you're doing.
 
-### `out` parameters
-
-`out` parameters crash the 1.6.14 compiler.  Use `var` instead.
-
 ### `.cursor`
 
-`.cursor` is broken for custom types on Nim versions up to 2.0.0.
-For storing weak references, use `ptr` instead.
+`.cursor` applied to object members is broken for custom types on Nim
+2.0.0.  For storing weak references, use `ptr` instead.
+
+For local variables, `.cursor` is fine, but it's nevertheless unsafe, so
+try to avoid it if possible.
 
 ### `.union`
 

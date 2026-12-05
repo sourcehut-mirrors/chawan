@@ -20,8 +20,8 @@ assumed.  On Windows you have to use WSL.
 	* Please use 2.0.0 or newer, ideally 2.2.12.  (`nim -v` displays
 	  your Nim compiler's version.)  Versions prior to 2.0.0 are not
 	  supported.
-	* If you are using a 32-bit system, you probably need 2.2 or
-	  newer.  2.0 may still work if you `export CFLAGS=-fpermissive`.
+	* If you are using a 32-bit system, you probably need 2.2.0 or
+	  newer.  2.0.x may still work if you `export CFLAGS=-fpermissive`.
 3. Install the following dependencies:
 	* [OpenSSL](https://www.openssl.org/) (or
 	  [LibreSSL](https://www.libressl.org/))
