@@ -1632,7 +1632,7 @@ proc registerClassCommon(ctx: JSContext; def: ChaClassDef): JSCode =
   cdef.class_name = def.class_name
   cdef.exotic = def.exotic
   let raw = ccfRaw in def.flags and
-    (def.parent == JS_INVALID_CLASS_ID or rtOpaque.classes[int(id)].raw)
+    (def.parent == JS_INVALID_CLASS_ID or rtOpaque.classes[int(def.parent)].raw)
   if raw:
     cdef.gc_mark = jsMarkRaw
     cdef.finalizer = jsFinalizeRaw
