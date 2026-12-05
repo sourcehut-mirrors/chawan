@@ -70,22 +70,22 @@ type
     btButton = "button"
 
 type
-  HTMLFormControlsCollectionObj {.pure, final.} = object of HTMLCollectionObj
+  HTMLFormControlsCollectionObj = object of HTMLCollectionObj
 
   HTMLFormControlsCollection = JSRef[HTMLFormControlsCollectionObj]
 
-  HTMLOptionsCollectionObj {.pure, final.} = object of HTMLCollectionObj
+  HTMLOptionsCollectionObj = object of HTMLCollectionObj
 
   HTMLOptionsCollection = JSRef[HTMLOptionsCollectionObj]
 
-  RadioNodeListObj {.pure, final.} = object of NodeListObj
+  RadioNodeListObj = object of NodeListObj
     parent: HTMLFormControlsCollection
 
   RadioNodeList = JSRef[RadioNodeListObj]
 
   HTMLFormElement* = JSRef[HTMLFormElementObj]
 
-  HTMLFormElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLFormElementObj = object of HTMLElementObj
     constructingEntryList*: bool
     firing*: bool
     controlsHead: FormAssociatedElement
@@ -94,7 +94,7 @@ type
 
   FormAssociatedElement* = JSRef[FormAssociatedElementObj]
 
-  FormAssociatedElementObj* {.pure.} = object of HTMLElementObj
+  FormAssociatedElementObj* = object of HTMLElementObj
     form*: HTMLFormElement
     prev: FormAssociatedElement # previous control in form
     next: FormAssociatedElement # next control in form
@@ -102,25 +102,25 @@ type
 
   HTMLButtonElement* = JSRef[HTMLButtonElementObj]
 
-  HTMLButtonElementObj {.pure, final.} = object of FormAssociatedElementObj
+  HTMLButtonElementObj = object of FormAssociatedElementObj
     buttonType*: ButtonType
 
   HTMLSelectElement* = JSRef[HTMLSelectElementObj]
 
-  HTMLSelectElementObj {.pure, final.} = object of FormAssociatedElementObj
+  HTMLSelectElementObj = object of FormAssociatedElementObj
     userValidity: bool
 
   HTMLOptionElement* = JSRef[HTMLOptionElementObj]
 
   HTMLOptionElementNil = JSNullRef[HTMLOptionElementObj]
 
-  HTMLOptionElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLOptionElementObj = object of HTMLElementObj
     selected*: bool
     dirty: bool
 
   HTMLInputElement* = JSRef[HTMLInputElementObj]
 
-  HTMLInputElementObj {.pure, final.} = object of FormAssociatedElementObj
+  HTMLInputElementObj = object of FormAssociatedElementObj
     inputType*: InputType
     internalValue: Str
     internalChecked: bool
@@ -130,23 +130,23 @@ type
 
   HTMLTextAreaElement* = JSRef[HTMLTextAreaElementObj]
 
-  HTMLTextAreaElementObj {.pure, final.} = object of FormAssociatedElementObj
+  HTMLTextAreaElementObj = object of FormAssociatedElementObj
     dirty: bool
     internalValue: DOMString
 
   HTMLOutputElement = JSRef[HTMLOutputElementObj]
 
-  HTMLOutputElementObj {.pure, final.} = object of FormAssociatedElementObj
+  HTMLOutputElementObj = object of FormAssociatedElementObj
     dirty: bool
     internalValue: Str
 
   HTMLLabelElement* = JSRef[HTMLLabelElementObj]
 
-  HTMLLabelElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLLabelElementObj = object of HTMLElementObj
 
   HTMLAreaElement = JSRef[HTMLAreaElementObj]
 
-  HTMLAreaElementObj {.pure, final.} = object of HTMLHyperlinkElementObj
+  HTMLAreaElementObj = object of HTMLHyperlinkElementObj
 
 # Forward declarations
 proc resetFormOwner(element: FormAssociatedElement)

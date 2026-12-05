@@ -612,7 +612,7 @@ jsNamespaceDef(CSS):
 
 # MediaQueryList
 type
-  MediaQueryListObj {.pure, final.} = object of EventTargetObj
+  MediaQueryListObj = object of EventTargetObj
     media: Str
     matches: bool
     #TODO onchange

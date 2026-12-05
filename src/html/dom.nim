@@ -111,7 +111,7 @@ type
 
   Window* = JSRef[WindowObj]
 
-  WindowObj* {.pure, final.} = object of EventTargetObj
+  WindowObj* = object of EventTargetObj
     bc*: RootRef # backref to BufferContext
     console*: Console
     event*: Event
@@ -178,12 +178,12 @@ type
 
   ElementAccessor = JSRef[ElementAccessorObj]
 
-  ElementAccessorObj {.pure.} = object of JSRootObj
+  ElementAccessorObj = object of JSRootObj
     nextAccessor: ElementAccessor
 
   NamedNodeMap = JSRef[NamedNodeMapObj]
 
-  NamedNodeMapObj {.pure, final.} = object of ElementAccessorObj
+  NamedNodeMapObj = object of ElementAccessorObj
     element: Element
     attrlist: seq[Attr]
 
@@ -249,7 +249,7 @@ type
 
   # hidden ancestor for NodeIteratorLike & Collection
   # these are stored inside the RootNode of root, keyed on root itself
-  CollectionLikeObj {.pure.} = object of JSRootObj
+  CollectionLikeObj = object of JSRootObj
     hcache: Hash
     root*: Node
     # If not nil, this is a live collection.
@@ -263,7 +263,7 @@ type
     cmTree # tree root node belongs to is visible
 
   # hidden ancestor for NodeList & Collection (for code sharing)
-  CollectionObj {.pure.} = object of CollectionLikeObj
+  CollectionObj = object of CollectionLikeObj
     mode*: CollectionMode
     invalid*: bool
     match*: CollectionMatchFun
@@ -273,7 +273,7 @@ type
   NodeIteratorLike = JSRef[NodeIteratorLikeObj]
 
   # hidden ancestor for NodeIterator & TreeWalker (for code sharing)
-  NodeIteratorLikeObj {.pure.} = object of CollectionLikeObj
+  NodeIteratorLikeObj = object of CollectionLikeObj
     active: bool
     before: bool # used in NodeIterator; declared here to suppress padding
     iterBefore: bool # ditto
@@ -281,30 +281,30 @@ type
     filter: JSObjectNil
     currentNode: Node
 
-  NodeIteratorObj {.pure, final.} = object of NodeIteratorLikeObj
+  NodeIteratorObj = object of NodeIteratorLikeObj
     iterNode: Node
 
   NodeIterator = JSRef[NodeIteratorObj]
 
-  NodeListObj* {.pure.} = object of CollectionObj
+  NodeListObj* = object of CollectionObj
 
   NodeList = JSRef[NodeListObj]
 
-  HTMLCollectionObj* {.pure.} = object of CollectionObj
+  HTMLCollectionObj* = object of CollectionObj
 
   HTMLCollection* = JSRef[HTMLCollectionObj]
 
-  HTMLAllCollectionObj {.pure, final.} = object of CollectionObj
+  HTMLAllCollectionObj = object of CollectionObj
 
   HTMLAllCollection = JSRef[HTMLAllCollectionObj]
 
   DOMTokenList* = JSRef[DOMTokenListObj]
 
-  DOMTokenListObj {.pure, final.} = object of ElementAccessorObj
+  DOMTokenListObj = object of ElementAccessorObj
     toks: DOMTokenArrayView
     element: Element
 
-  DOMStringMapObj {.pure, final.} = object of ElementAccessorObj
+  DOMStringMapObj = object of ElementAccessorObj
     target: HTMLElement
 
   DOMStringMap = JSRef[DOMStringMapObj]
@@ -330,19 +330,19 @@ type
 
   NodeNil = JSNullRef[NodeObj]
 
-  NodeObj {.pure.} = object of EventTargetObj
+  NodeObj = object of EventTargetObj
     parentNode*: ParentNode
     internalNext: Node # either nextSibling, rootNode or ownerDocument
     internalPrev: Node # either previousSibling or parentNode.lastChild
 
   ParentNode* = JSRef[ParentNodeObj]
 
-  ParentNodeObj {.pure.} = object of NodeObj
+  ParentNodeObj = object of NodeObj
     internalFirst: Node # either firstChild or shadow root
 
   RootNode* = JSRef[RootNodeObj]
 
-  RootNodeObj {.pure.} = object of ParentNodeObj
+  RootNodeObj = object of ParentNodeObj
     elementIdMap: seq[ptr ElementObj]
     elementIdMapLoad: int
     authorSheetsHead: CSSStylesheet
@@ -351,7 +351,7 @@ type
 
   Attr = JSRef[AttrObj]
 
-  AttrObj {.final.} = object of NodeObj
+  AttrObj = object of NodeObj
     dataIdx: uint32
     internalOwnerElement: Element # may be nil
 
@@ -364,7 +364,7 @@ type
 
   Document* = JSRef[DocumentObj]
 
-  DocumentObj {.pure.} = object of RootNodeObj
+  DocumentObj = object of RootNodeObj
     activeParserWasAborted: bool
     invalid*: bool # whether the document must be rendered again
     charset*: Charset
@@ -400,28 +400,28 @@ type
     customElements*: CustomElementRegistry
     shadowHead: ShadowRoot
 
-  XMLDocumentObj {.pure, final.} = object of DocumentObj
+  XMLDocumentObj = object of DocumentObj
 
   XMLDocument = JSRef[XMLDocumentObj]
 
-  CharacterDataObj {.pure.} = object of NodeObj
+  CharacterDataObj = object of NodeObj
     data*: DOMString
 
   CharacterData* = JSRef[CharacterDataObj]
 
-  TextObj {.pure.} = object of CharacterDataObj
+  TextObj = object of CharacterDataObj
 
   Text* = JSRef[TextObj]
 
-  CommentObj* {.pure, final.} = object of CharacterDataObj
+  CommentObj = object of CharacterDataObj
 
   Comment* = JSRef[CommentObj]
 
-  CDATASectionObj {.pure, final.} = object of TextObj
+  CDATASectionObj = object of TextObj
 
   CDATASection = JSRef[CDATASectionObj]
 
-  ProcessingInstructionObj {.final.} = object of CharacterDataObj
+  ProcessingInstructionObj = object of CharacterDataObj
     target: DOMString
 
   ProcessingInstruction = JSRef[ProcessingInstructionObj]
@@ -447,7 +447,7 @@ type
 
   ShadowRoot* = JSRef[ShadowRootObj]
 
-  ShadowRootObj {.pure, final.} = object of DocumentFragmentObj
+  ShadowRootObj = object of DocumentFragmentObj
     mode: ShadowRootMode
     delegatesFocus: bool
     slotAssignment: SlotAssignmentMode
@@ -460,7 +460,7 @@ type
     next: ShadowRoot
     #TODO onslotchange
 
-  DocumentTypeObj {.pure, final.} = object of NodeObj
+  DocumentTypeObj = object of NodeObj
     name*: Str
     publicId*: Str
     systemId*: Str
@@ -482,7 +482,7 @@ type
     efHover # matched by :hover
     efVisited # matched by :visited
 
-  CSSStyleDeclarationObj* = object
+  CSSStyleDeclarationObj = object
     computed: bool
     readonly: bool
     updating: bool
@@ -493,7 +493,7 @@ type
 
   Element* = JSRef[ElementObj]
 
-  ElementObj* {.pure.} = object of ParentNodeObj
+  ElementObj* = object of ParentNodeObj
     # magic is internalElIndex
     namespaceURI*: CAtom # 4
     tagName: CAtom # 8
@@ -511,11 +511,11 @@ type
     box*: RootRef # 64, CSSBox
     accessorsHead: ElementAccessor # 72, JS-specific helper objects
 
-  AttrDummyElementObj {.pure, final.} = object of ElementObj
+  AttrDummyElementObj = object of ElementObj
 
   AttrDummyElement = JSRef[AttrDummyElementObj]
 
-  HTMLElementObj* {.pure.} = object of ElementObj
+  HTMLElementObj* = object of ElementObj
 
   HTMLElement* = JSRef[HTMLElementObj]
 
@@ -528,33 +528,33 @@ type
 
   HTMLAnchorElement* = JSRef[HTMLAnchorElementObj]
 
-  HTMLAnchorElementObj* {.pure, final.} = object of HTMLHyperlinkElementObj
+  HTMLAnchorElementObj = object of HTMLHyperlinkElementObj
 
   SheetElement = JSRef[SheetElementObj]
 
-  SheetElementObj {.pure.} = object of HTMLElementObj
+  SheetElementObj = object of HTMLElementObj
     sheetHead: CSSStylesheet
     sheetTail: CSSStylesheet
 
   HTMLStyleElement* = JSRef[HTMLStyleElementObj]
 
-  HTMLStyleElementObj {.pure, final.} = object of SheetElementObj
+  HTMLStyleElementObj = object of SheetElementObj
 
   HTMLLinkElement* = JSRef[HTMLLinkElementObj]
 
-  HTMLLinkElementObj {.pure, final.} = object of SheetElementObj
+  HTMLLinkElementObj = object of SheetElementObj
     relList: DOMTokenArray
     fetchStarted: bool
     enabled: OptionalBool
 
   HTMLTemplateElement* = JSRef[HTMLTemplateElementObj]
 
-  HTMLTemplateElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLTemplateElementObj = object of HTMLElementObj
     content*: DocumentFragment
 
   HTMLScriptElement* = JSRef[HTMLScriptElementObj]
 
-  HTMLScriptElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLScriptElementObj = object of HTMLElementObj
     parserDocument*: Document
     preparationTimeDocument*: Document
     forceAsync*: bool
@@ -572,59 +572,59 @@ type
 
   HTMLBaseElement = JSRef[HTMLBaseElementObj]
 
-  HTMLBaseElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLBaseElementObj = object of HTMLElementObj
 
   HTMLCanvasElement* = JSRef[HTMLCanvasElementObj]
 
-  HTMLCanvasElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLCanvasElementObj = object of HTMLElementObj
     ctx2d*: CanvasRenderingContext2D
     bitmap*: NetworkBitmap
 
   HTMLImageElement* = JSRef[HTMLImageElementObj]
 
-  HTMLImageElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLImageElementObj = object of HTMLElementObj
     bitmap*: NetworkBitmap
     fetchStarted: bool
 
   HTMLVideoElement* = JSRef[HTMLVideoElementObj]
 
-  HTMLVideoElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLVideoElementObj = object of HTMLElementObj
 
   HTMLAudioElement* = JSRef[HTMLAudioElementObj]
 
-  HTMLAudioElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLAudioElementObj = object of HTMLElementObj
 
   HTMLIFrameElement = JSRef[HTMLIFrameElementObj]
 
-  HTMLIFrameElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLIFrameElementObj = object of HTMLElementObj
 
   HTMLTableElement = JSRef[HTMLTableElementObj]
 
-  HTMLTableElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLTableElementObj = object of HTMLElementObj
 
   HTMLTableSectionElement = JSRef[HTMLTableSectionElementObj]
 
-  HTMLTableSectionElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLTableSectionElementObj = object of HTMLElementObj
 
   HTMLTableRowElement = JSRef[HTMLTableRowElementObj]
 
-  HTMLTableRowElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLTableRowElementObj = object of HTMLElementObj
 
   HTMLFrameElement = JSRef[HTMLFrameElementObj]
 
-  HTMLFrameElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLFrameElementObj = object of HTMLElementObj
 
   HTMLHeadElement = JSRef[HTMLHeadElementObj]
 
-  HTMLHeadElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLHeadElementObj = object of HTMLElementObj
 
   HTMLObjectElement = JSRef[HTMLObjectElementObj]
 
-  HTMLObjectElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLObjectElementObj = object of HTMLElementObj
 
   HTMLSlotElement* = JSRef[HTMLSlotElementObj]
 
-  HTMLSlotElementObj {.pure, final.} = object of HTMLElementObj
+  HTMLSlotElementObj = object of HTMLElementObj
     nodes*: seq[Node]
 
 # Forward declarations
@@ -2466,7 +2466,7 @@ proc getParentImpl(eventTarget: EventTarget; isLoad: bool): EventTarget {.
     return node.parentNode.asEventTarget
   return EventTarget(nil)
 
-type GetRootNodeOptions {.pure.} = object of JSDict
+type GetRootNodeOptions = object of JSDict
   composed {.jsdefault.}: bool
 
 jsClassDef(Node):

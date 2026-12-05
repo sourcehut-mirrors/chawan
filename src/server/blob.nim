@@ -29,7 +29,7 @@ import utils/twtstr
 type
   DeallocFun = proc(opaque, p: pointer) {.nimcall, raises: [].}
 
-  BlobObj {.pure.} = object of JSRootObj
+  BlobObj = object of JSRootObj
     size*: int
     contentType*: Str
     buffer*: pointer
@@ -38,7 +38,7 @@ type
 
   Blob* = JSRef[BlobObj]
 
-  WebFileObj {.pure, final.} = object of BlobObj
+  WebFileObj = object of BlobObj
     webkitRelativePath: Str
     name*: Str
     lastModified*: int64

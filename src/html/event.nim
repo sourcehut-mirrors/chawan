@@ -37,7 +37,7 @@ type
     efCancelable
     efTrusted
 
-  EventObj* {.pure.} = object of JSRootObj
+  EventObj* = object of JSRootObj
     timeStamp: float64
     target*: EventTarget
     currentTarget*: EventTarget
@@ -47,29 +47,29 @@ type
 
   Event* = JSRef[EventObj]
 
-  CustomEventObj {.pure, final.} = object of EventObj
+  CustomEventObj = object of EventObj
     detail: JSValueTraced
 
   CustomEvent = JSRef[CustomEventObj]
 
-  MessageEventObj {.pure, final.} = object of EventObj
+  MessageEventObj = object of EventObj
     data: JSValueTraced
     origin: Str
 
   MessageEvent = JSRef[MessageEventObj]
 
-  SubmitEventObj {.pure, final.} = object of EventObj
+  SubmitEventObj = object of EventObj
     submitter: EventTarget
 
   SubmitEvent = JSRef[SubmitEventObj]
 
-  UIEventObj {.pure.} = object of EventObj
+  UIEventObj = object of EventObj
     detail: int32
     view: EventTarget
 
   UIEvent = JSRef[UIEventObj]
 
-  MouseEventObj {.pure, final.} = object of UIEventObj
+  MouseEventObj = object of UIEventObj
     screenX: int32
     screenY: int32
     clientX: int32
@@ -85,21 +85,21 @@ type
 
   MouseEvent = JSRef[MouseEventObj]
 
-  InputEventObj {.pure, final.} = object of UIEventObj
+  InputEventObj = object of UIEventObj
     data: DOMStringNil
     isComposing: bool
     inputType: DOMString
 
   InputEvent = JSRef[InputEventObj]
 
-  ProgressEventObj {.pure, final.} = object of EventObj
+  ProgressEventObj = object of EventObj
     lengthComputable: bool
     loaded: float64
     total: float64
 
   ProgressEvent = JSRef[ProgressEventObj]
 
-  ToggleEventObj {.pure, final.} = object of EventObj
+  ToggleEventObj = object of EventObj
     oldState: CAtom
     newState: CAtom
     #TODO source
@@ -167,7 +167,7 @@ type
 
   AbortSignal = JSRef[AbortSignalObj]
 
-  AbortSignalObj {.pure, final.} = object of EventTargetObj
+  AbortSignalObj = object of EventTargetObj
     reason: JSValueTraced
     abortSteps: seq[JSCallback]
     #TODO source/dependent signals
@@ -605,7 +605,7 @@ proc fromJS(ctx: JSContext; val: JSValueConst; res: var NodeView): JSCode =
   res = cast[NodeView](targetp)
   fjOk
 
-type MutationObserverInit {.pure.} = object of JSDict
+type MutationObserverInit = object of JSDict
   childList {.jsdefault.}: bool
   attributes {.jsdefault.}: OptionalBool
   characterData {.jsdefault.}: OptionalBool

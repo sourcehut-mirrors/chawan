@@ -29,11 +29,11 @@ type
     cacheId: int
     imageId: int
 
-  SVGElementObj {.pure.} = object of ElementObj
+  SVGElementObj = object of ElementObj
 
   SVGElement = JSRef[SVGElementObj]
 
-  SVGSVGElementObj {.pure, final.} = object of SVGElementObj
+  SVGSVGElementObj = object of SVGElementObj
     bitmap*: NetworkBitmap
     parserDocument*: Document
     fetchStarted: bool

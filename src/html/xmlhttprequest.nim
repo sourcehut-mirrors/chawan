@@ -48,11 +48,11 @@ type
   XMLHttpRequestFlag = enum
     xhrfSend, xhrfUploadListener, xhrfSync, xhrfUploadComplete, xhrfTimedOut
 
-  XMLHttpRequestUploadObj {.pure, final.} = object of EventTargetObj
+  XMLHttpRequestUploadObj = object of EventTargetObj
 
   XMLHttpRequestUpload = JSRef[XMLHttpRequestUploadObj]
 
-  XMLHttpRequestObj {.pure, final.} = object of EventTargetObj
+  XMLHttpRequestObj = object of EventTargetObj
     readyState: XMLHttpRequestState
     upload: XMLHttpRequestUpload
     flags: set[XMLHttpRequestFlag]

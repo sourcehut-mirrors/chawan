@@ -14,14 +14,14 @@ import utils/cowstr
 import utils/opt
 
 type
-  PerformanceObj {.final.} = object of EventTargetObj
+  PerformanceObj = object of EventTargetObj
     timeOrigin: float64
     scripting: ScriptingMode
     id: uint64
 
   Performance* = JSRef[PerformanceObj]
 
-  PerformanceEntryObj {.pure.} = object of JSRootObj
+  PerformanceEntryObj = object of JSRootObj
     id: uint64
     name: DOMString
     startTime: float64
@@ -30,7 +30,7 @@ type
 
   PerformanceEntry = JSRef[PerformanceEntryObj]
 
-  PerformanceMarkObj {.pure, final.} = object of PerformanceEntryObj
+  PerformanceMarkObj = object of PerformanceEntryObj
     detail: JSValueTraced
 
   PerformanceMark = JSRef[PerformanceMarkObj]

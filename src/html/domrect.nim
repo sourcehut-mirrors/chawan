@@ -11,7 +11,7 @@ import js/tojs
 import utils/opt
 
 type
-  DOMRectReadOnlyObj* {.pure.} = object of JSRootObj
+  DOMRectReadOnlyObj* = object of JSRootObj
     x*: float64
     y*: float64
     width*: float64
@@ -19,7 +19,7 @@ type
 
   DOMRectReadOnly* = JSRef[DOMRectReadOnlyObj]
 
-  DOMRectObj* {.pure, final.} = object of DOMRectReadOnlyObj
+  DOMRectObj* = object of DOMRectReadOnlyObj
 
   DOMRect* = JSRef[DOMRectObj]
 

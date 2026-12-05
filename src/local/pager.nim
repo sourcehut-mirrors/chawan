@@ -91,7 +91,7 @@ type
   CommandItem {.final.} = ref object of IntMapItem
     cmd: Str
 
-  PagerObj {.pure, final.} = object of JSRootObj
+  PagerObj = object of JSRootObj
     mailcapLoaded: bool
     hasload: bool # has a page been successfully loaded since startup?
     dumpConsoleFile: bool

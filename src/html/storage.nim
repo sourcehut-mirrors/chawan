@@ -25,7 +25,7 @@ type
 
   StorageNil = JSNullRef[StorageObj]
 
-  StorageEventObj {.pure, final.} = object of EventObj
+  StorageEventObj = object of EventObj
     key: DOMStringNil
     oldValue: DOMStringNil
     newValue: DOMStringNil
