@@ -13,6 +13,8 @@ toml, with the following exceptions:
 * `[[table-array]]` is sugar for `[table-array.n]`, where `n` is the
   number of declared table arrays.  For example, you can declare anonymous
   siteconfs using the syntax `[[siteconf]]`.
+* Enums can be written without quotes, that is, `cookie = "save"` is the
+  same as `cookie = save`.
 
 The canonical configuration file path is ~/.chawan/config.toml, but the
 search path accommodates XDG basedirs as well:

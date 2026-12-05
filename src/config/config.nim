@@ -476,7 +476,7 @@ type
     ttMultiString = "multi-string"
     ttInteger = "integer"
     ttFloat = "float"
-    ttBoolean = "boolean"
+    ttSymbol = "symbol"
     ttTable = "table"
     ttArray = "array"
 
@@ -507,7 +507,6 @@ type
     beforeKey: BeforeKey
     ival: int32
     tt: TomlType
-    bval: bool
     laxnames: bool
     commaSeen: bool
     section: ConfigSection
@@ -1242,10 +1241,11 @@ proc consumeKeyString(cp: var ConfigParser; camel: bool; line: Str;
   ok(n)
 
 # Consume a bare token, and store it (optionally camel-cased) in cp.buf.
-proc consumeBare(cp: var ConfigParser; camel: bool; line: Str; n: int):
+proc consumeBare(cp: var ConfigParser; camel, lax: bool; line: Str; n: int):
     Opt[int] =
   var n = line.skipTomlBlanks(n)
   var upper = false
+  let start = n
   while n < line.len:
     var c = line[n]
     if c == '-' and camel:
@@ -1254,6 +1254,9 @@ proc consumeBare(cp: var ConfigParser; camel: bool; line: Str; n: int):
       if upper:
         c = c.toUpperAscii()
         upper = false
+      cp.buf &= c
+    elif lax and n > start:
+      # parse unquoted options as strings too
       cp.buf &= c
     else:
       break
@@ -1270,7 +1273,7 @@ proc consumeKey(cp: var ConfigParser; camel: bool; line: Str; n: int):
   if c in {'"', '\''}:
     n = ?cp.consumeKeyString(camel, line, c, n + 1)
   else:
-    n = ?cp.consumeBare(camel, line, n)
+    n = ?cp.consumeBare(camel, lax = false, line, n)
   ok(line.skipTomlBlanks(n))
 
 proc consumeString(cp: var ConfigParser; line: Str; first: char; n: int):
@@ -1495,21 +1498,8 @@ proc typeCheck(cp: var ConfigParser; t: set[TomlType]): Opt[void] =
       ')'))
   ok()
 
-proc parseBool(cp: var ConfigParser; x: var bool): Opt[void] =
-  ?cp.typeCheck(ttBoolean)
-  x = cp.bval
-  ok()
-
-proc parseBoolAuto(cp: var ConfigParser; x: var BoolAuto): Opt[void] =
-  if cp.tt == ttString and cp.buf == "auto":
-    x = baAuto
-  else:
-    ?cp.typeCheck(ttBoolean)
-    x = BoolAuto(uint8(cp.bval) + 1)
-  ok()
-
 proc parseCharset(cp: var ConfigParser; x: var Charset): Opt[void] =
-  ?cp.typeCheck(ttString)
+  ?cp.typeCheck({ttString, ttSymbol})
   let s = move(cp.buf).toStr()
   let charset = getCharset(s)
   if charset == csUnknown and s != "auto":
@@ -1524,12 +1514,28 @@ proc parseCharset(cp: var ConfigParser; x: var Charset): Opt[void] =
   x = charset
   ok()
 
-proc parseEnum[T: enum](cp: var ConfigParser; x: var T): Opt[void] =
-  let e = if cp.tt == ttBoolean:
-    strictParseEnum[T]($cp.bval)
+proc parseBool(cp: var ConfigParser; x: var bool): Opt[void] =
+  ?cp.typeCheck({ttString, ttSymbol})
+  if cp.buf == "true":
+    x = true
+  elif cp.buf == "false":
+    x = false
   else:
-    ?cp.typeCheck(ttString)
-    strictParseEnum[T](cp.buf.toOpenArray())
+    return cp.err("true or false expected")
+  ok()
+
+proc parseBoolAuto(cp: var ConfigParser; x: var BoolAuto): Opt[void] =
+  if cp.tt in {ttString, ttSymbol} and cp.buf == "auto":
+    x = baAuto
+  else:
+    var b: bool
+    ?cp.parseBool(b)
+    x = BoolAuto(uint8(b) + 1)
+  ok()
+
+proc parseEnum[T: enum](cp: var ConfigParser; x: var T): Opt[void] =
+  ?cp.typeCheck({ttString, ttSymbol})
+  let e = strictParseEnum[T](cp.buf.toOpenArray())
   if e.isErr:
     var buf = initGrowbufM("invalid value '", cp.buf,
       "', expected one of [\"auto\", ")
@@ -1542,7 +1548,7 @@ proc parseEnum[T: enum](cp: var ConfigParser; x: var T): Opt[void] =
   ok()
 
 proc parseColorModeAuto(cp: var ConfigParser; x: var ColorModeAuto): Opt[void] =
-  if cp.tt == ttString and cp.buf == "auto":
+  if cp.tt in {ttString, ttSymbol} and cp.buf == "auto":
     x = ColorModeAuto(0)
   else:
     var y: ColorMode
@@ -1551,7 +1557,7 @@ proc parseColorModeAuto(cp: var ConfigParser; x: var ColorModeAuto): Opt[void] =
   ok()
 
 proc parseImageModeAuto(cp: var ConfigParser; x: var ImageModeAuto): Opt[void] =
-  if cp.tt == ttString and cp.buf == "auto":
+  if cp.tt in {ttString, ttSymbol} and cp.buf == "auto":
     x = ImageModeAuto(0)
   else:
     var y: ImageMode
@@ -1560,23 +1566,25 @@ proc parseImageModeAuto(cp: var ConfigParser; x: var ImageModeAuto): Opt[void] =
   ok()
 
 proc parseRegexCase(cp: var ConfigParser; x: var RegexCase): Opt[void] =
-  ?cp.typeCheck({ttString, ttBoolean})
-  if cp.tt == ttBoolean:
-    x = if cp.bval: rcIgnore else: rcStrict
-  else: # string
-    if cp.buf != "auto":
-      return cp.err(initStrM("invalid value '", cp.buf, "'"))
+  ?cp.typeCheck({ttString, ttSymbol})
+  if cp.buf == "true":
+    x = rcIgnore
+  elif cp.buf == "false":
+    x = rcStrict
+  elif cp.buf == "auto":
     x = rcAuto
+  else:
+    return cp.err(initStrM("invalid value '", cp.buf, "'"))
   ok()
 
 proc parseSet[T: enum](cp: var ConfigParser; x: var set[T]): Opt[void] =
-  ?cp.typeCheck({ttString, ttArray})
-  if cp.tt == ttString:
+  ?cp.typeCheck({ttString, ttSymbol, ttArray})
+  if cp.tt in {ttString, ttSymbol}:
     var e: T
     ?cp.parseEnum(e)
     x = {e}
     return ok()
-  cp.tt = ttString
+  cp.tt = ttSymbol
   var tmp: set[T] = {}
   for s in cp.arr.mitems:
     cp.buf = initGrowbufSink(move(s))
@@ -1592,7 +1600,7 @@ proc parseInt32(cp: var ConfigParser; x: var int32): Opt[void] =
   ok()
 
 proc parseInt32Auto(cp: var ConfigParser; x: var int32): Opt[void] =
-  if cp.tt == ttString and cp.buf == "auto":
+  if cp.tt in {ttString, ttSymbol} and cp.buf == "auto":
     x = 0'i32
   else:
     ?cp.typeCheck(ttInteger)
@@ -1603,7 +1611,7 @@ proc parseInt32Auto(cp: var ConfigParser; x: var int32): Opt[void] =
 
 proc parseFormatModeAuto(cp: var ConfigParser; x: var FormatModeAuto):
     Opt[void] =
-  if cp.tt == ttString and cp.buf == "auto":
+  if cp.tt in {ttString, ttSymbol} and cp.buf == "auto":
     x = FormatModeAuto(0'u32)
   else:
     var y: FormatMode
@@ -1702,14 +1710,14 @@ proc parseCodepointSet(cp: var ConfigParser; x: var Str): Opt[void] =
   ok()
 
 proc parseCharsetSeq(cp: var ConfigParser; x: var seq[Charset]): Opt[void] =
-  ?cp.typeCheck({ttString, ttArray})
-  if cp.tt == ttString:
+  ?cp.typeCheck({ttString, ttSymbol, ttArray})
+  if cp.tt in {ttString, ttSymbol}:
     var charset: Charset
     ?cp.parseCharset(charset)
     x = @[charset]
   else:
     x = @[]
-    cp.tt = ttString
+    cp.tt = ttSymbol
     for it in cp.arr.mitems:
       cp.buf = initGrowbufSink(move(it))
       var charset: Charset
@@ -1827,7 +1835,7 @@ proc consumeArray(cp: var ConfigParser; line: Str; n: var int): Opt[void] =
     cp.commaSeen = false
     if nstates != cp.states.len:
       return cp.err("unexpected nested array")
-    ?cp.typeCheck(ttString)
+    ?cp.typeCheck({ttString, ttSymbol})
     cp.arr.add(move(cp.buf).toStr())
   ok()
 
@@ -1893,17 +1901,12 @@ proc consumeValue(cp: var ConfigParser; line: Str; n: var int): Opt[void] =
     cp.ival = int32(ival)
   of AsciiAlpha:
     cp.buf.setLen(0)
-    n = ?cp.consumeBare(camel = false, line, n)
-    if cp.buf == "true":
-      cp.tt = ttBoolean
-      cp.bval = true
-    elif cp.buf == "false":
-      cp.tt = ttBoolean
-      cp.bval = false
-    elif cp.laxnames:
+    n = ?cp.consumeBare(camel = false, cp.laxnames, line, n)
+    if cp.laxnames:
+      # in option parsing mode, we treat all symbols as strings
       cp.tt = ttString
     else:
-      return cp.err(initStrM("invalid token: ", cp.buf))
+      cp.tt = ttSymbol
   of '"', '\'':
     cp.tt = ttString
     n = ?cp.consumeString(line, c, n + 1)
