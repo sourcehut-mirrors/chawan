@@ -508,8 +508,10 @@ proc serialize*(ctx: JSContext; val: JSValueConst): Opt[seq[uint8]] =
   if pres == nil:
     return err()
   let plen = cast[int](plens)
+  #TODO skip this copy
   var res = newSeqUninit[uint8](plen)
   chaArrayCopy(res, pres.toOpenArray(0, plen - 1))
+  js_free(ctx, pres)
   ok(move(res))
 
 proc deserialize*(ctx: JSContext; s: openArray[uint8]): JSValue =
