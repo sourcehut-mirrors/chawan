@@ -806,63 +806,57 @@ when defined(test):
 # `nil` is a valid state for this object and simply means "empty".
 type
   DOMTokenArrayBuffer = object
+    refc: uint32
     len: uint32
     toks: UncheckedArray[CAtom]
 
-  DOMTokenArrayView* = distinct ptr DOMTokenArrayBuffer
-
-  DOMTokenArray* = distinct DOMTokenArrayView
-
-proc `==`(a, b: DOMTokenArrayView): bool {.borrow.}
-proc `==`(a: DOMTokenArrayView; b: typeof(nil)): bool {.borrow.}
+  DOMTokenArray* = distinct ptr DOMTokenArrayBuffer
 
 proc dup(this: DOMTokenArray): ptr DOMTokenArrayBuffer
 proc `==`(a, b: DOMTokenArray): bool {.borrow.}
 proc `==`(a: DOMTokenArray; b: typeof(nil)): bool {.borrow.}
 
 proc `=destroy`*(this: var DOMTokenArray) =
-  if this != nil:
-    dealloc(cast[pointer](this))
+  let p = (ptr ptr DOMTokenArrayBuffer)(addr this)[]
+  if p != nil:
+    if p.refc < uint32.high:
+      dec p.refc
+    if p.refc == 0:
+      dealloc(p)
 
 proc `=sink`*(x: var DOMTokenArray; y: DOMTokenArray) =
   `=destroy`(x)
-  cast[ptr ptr DOMTokenArrayBuffer](addr x)[] =
-    cast[ptr DOMTokenArrayBuffer](y)
+  (ptr ptr DOMTokenArrayBuffer)(addr x)[] = cast[ptr DOMTokenArrayBuffer](y)
 
 proc `=copy`*(x: var DOMTokenArray; y: DOMTokenArray) =
   if x != y:
     `=destroy`(x)
-    cast[ptr ptr DOMTokenArrayBuffer](addr x)[] = dup(y)
+    (ptr ptr DOMTokenArrayBuffer)(addr x)[] = dup(y)
 
 proc `=dup`*(this: DOMTokenArray): DOMTokenArray =
   DOMTokenArray(dup(this))
 
-proc len*(this: DOMTokenArrayView): uint32 =
+proc len*(this: DOMTokenArray): uint32 =
   if this == nil:
     return 0
   (ptr DOMTokenArrayBuffer)(this).len
 
-proc len*(this: DOMTokenArray): uint32 {.borrow.}
-
-proc `[]`*(this: DOMTokenArrayView; u: uint32): lent CAtom =
+proc `[]`*(this: DOMTokenArray; u: uint32): lent CAtom =
   chaAssert this != nil and u < this.len
   (ptr DOMTokenArrayBuffer)(this).toks[u]
 
-proc `[]`*(this: DOMTokenArray; u: uint32): lent CAtom =
-  DOMTokenArrayView(this)[u]
-
-proc `[]=`*(this: DOMTokenArray; u: uint32; atom: sink CAtom) =
+proc `[]=`(this: DOMTokenArray; u: uint32; atom: sink CAtom) =
   chaAssert this != nil and u < this.len
   (ptr DOMTokenArrayBuffer)(this).toks[u] = move(atom)
 
-iterator items*(a: DOMTokenArrayView): lent CAtom {.inline.} =
+iterator items*(a: DOMTokenArray): lent CAtom {.inline.} =
   if a != nil:
     var u = 0'u32
     while u < a.len:
       yield a[u]
       inc u
 
-iterator pairs*(a: DOMTokenArrayView): tuple[key: uint32; value: lent CAtom]
+iterator pairs*(a: DOMTokenArray): tuple[key: uint32; value: lent CAtom]
     {.inline.} =
   if a != nil:
     var u = 0'u32
@@ -870,47 +864,35 @@ iterator pairs*(a: DOMTokenArrayView): tuple[key: uint32; value: lent CAtom]
       yield (u, a[u])
       inc u
 
-iterator items*(a: DOMTokenArray): lent CAtom {.inline.} =
-  for it in DOMTokenArrayView(a):
-    yield it
-
-iterator pairs*(a: DOMTokenArray): tuple[key: uint32; value: lent CAtom]
-    {.inline.} =
-  for u, tok in DOMTokenArrayView(a).pairs:
-    yield (u, tok)
-
-proc createDOMTokenArray(len: uint32): ptr DOMTokenArrayBuffer =
-  chaAssert len < uint32(int32.high)
+proc createDOMTokenArray(len: int32): ptr DOMTokenArrayBuffer =
   let size = sizeof(DOMTokenArrayBuffer) + cast[int](len) * sizeof(CAtom)
   let this = cast[ptr DOMTokenArrayBuffer](alloc0(size))
-  this.len = len
+  this.refc = 1
+  this.len = uint32(len)
   this
 
 proc dup(this: DOMTokenArray): ptr DOMTokenArrayBuffer =
   if this == nil:
     return nil
-  let other = createDOMTokenArray(this.len)
-  for u, tok in this:
-    other.toks[u] = tok
-  other
+  let p = (ptr DOMTokenArrayBuffer)(this)
+  if p.refc < uint32.high:
+    inc p.refc
+  p
 
 proc newDOMTokenArray*(toks: varargs[CAtom]): DOMTokenArray =
-  chaAssert int64(toks.len) < int64(uint32.high)
+  chaAssert int64(toks.len) < int64(int32.high)
   if toks.len == 0:
     return DOMTokenArray(nil)
-  let this = DOMTokenArray(createDOMTokenArray(uint32(toks.len)))
+  let this = DOMTokenArray(createDOMTokenArray(int32(toks.len)))
   for i, tok in toks.mypairs:
     this[uint32(i)] = tok
   this
 
-proc contains*(this: DOMTokenArrayView; a: CAtom): bool =
+proc contains*(this: DOMTokenArray; a: CAtom): bool =
   for it in this:
     if it == a:
       return true
   false
-
-proc contains*(this: DOMTokenArray; a: CAtom): bool =
-  DOMTokenArrayView(this).contains(a)
 
 proc containsIgnoreCase*(this: DOMTokenArray; a: CAtom): bool =
   for it in this:

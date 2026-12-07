@@ -269,7 +269,7 @@ type
   DOMTokenList* = JSRef[DOMTokenListObj]
 
   DOMTokenListObj = object of ElementAccessorObj
-    toks: DOMTokenArrayView
+    toks: DOMTokenArray
     element: Element
 
   DOMStringMapObj = object of ElementAccessorObj
@@ -5215,9 +5215,7 @@ proc reflectTokens*(element: Element; arr: var DOMTokenArray; name: StaticAtom;
     arr = newDOMTokenArray(toks)
   let list = element.getAccessor(name) as DOMTokenList
   if list != nil:
-    # arr is guaranteed to outlive the DOMTokenList because the latter
-    # references element
-    list.toks = DOMTokenArrayView(arr)
+    list.toks = arr
 
 proc reflectLocalAttr(element: Element; ctx: JSContext; name: StaticAtom;
     value, oldValue: StrNil) =
@@ -5712,7 +5710,7 @@ proc getDOMTokenList*(element: Element; arr: DOMTokenArray; name: StaticAtom):
   if list == nil:
     list = jsNew DOMTokenListObj(
       element: element,
-      toks: DOMTokenArrayView(arr)
+      toks: arr
     )
     if list == nil:
       return list
