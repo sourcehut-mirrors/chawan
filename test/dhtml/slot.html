@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<div id=x>
+<div slot=x>text in div into slot with name=x</div>
+text in name="" slot
+</div>
+
+<slot id=y></slot>
+text before div
+<div id=z>manually assigned div outside shadow root</div>
+
+<div id=a>
+<div id=d>text with id=d</div>
+</div>
+
+<script>
+{
+	/* assign named */
+	const shadow = x.attachShadow({mode: "open", slotAssignment: "named"});
+	shadow.innerHTML = `
+<slot name>in slot1</slot>
+<slot name=x>in slot2</slot>
+`;
+}
+{
+	/* assign out of tree */
+	y.assign(z);
+}
+{
+	/* assign manual */
+	const shadow = a.attachShadow({mode: "closed", slotAssignment: "manual"});
+	shadow.innerHTML = `
+<slot id=b>overwritten by d</slot>
+<slot id=c>visible</slot>
+<slot id=e>visible</slot>
+`;
+	shadow.getElementById("c").assign(d);
+	shadow.getElementById("b").assign(d);
+}
+{
+	{
+		const slot = document.createElement("slot");
+		const x = document.createElement("div");
+		slot.assign(x);
+	}
+	for (let i = 0; i < 100; i++) {
+		const slot = document.createElement("slot");
+		const x = document.createElement("div");
+		slot.assign(x);
+	}
+}
+</script>

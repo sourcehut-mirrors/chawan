@@ -1,0 +1,6 @@
+text in name="" slot
+text in div into slot with name=x
+text before div
+manually assigned div outside shadow root
+text with id=d
+visible visible

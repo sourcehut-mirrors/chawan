@@ -309,6 +309,11 @@ type
   ParentNodeObj = object of NodeObj
     internalFirst: Node # either firstChild or shadow root
 
+  SlotMapItem = object
+    hcache: int
+    node: JSWeakRef[NodeObj] # key
+    slot: JSWeakRef[HTMLSlotElementObj]
+
   RootNode* = JSRef[RootNodeObj]
 
   RootNodeObj = object of ParentNodeObj
@@ -317,6 +322,10 @@ type
     authorSheetsHead: CSSStylesheet
     ruleMap: CSSRuleMap
     styleDependencies: array[DependencyType, DependencyMapPair]
+    # In Document, slotMap maps manually assigned nodes to the slot.
+    # In ShadowRoot, slotMap maps slottables to the currently assigned slot.
+    slotMap: seq[SlotMapItem] # keyed on node
+    slotMapLoad: int
 
   Attr = JSRef[AttrObj]
 
@@ -479,7 +488,7 @@ type
     box*: RootRef # 64, CSSBox
     accessorsHead: ElementAccessor # 72, JS-specific helper objects
     internalElIndex: uint32 # 76
-    # 4: padding
+    slot: CAtom # 80, stored to use up padding
 
   AttrDummyElementObj = object of ElementObj
 
@@ -595,7 +604,8 @@ type
   HTMLSlotElement* = JSRef[HTMLSlotElementObj]
 
   HTMLSlotElementObj = object of HTMLElementObj
-    nodes*: seq[Node]
+    nodes: seq[Node]
+    manual: seq[JSWeakRef[NodeObj]]
 
 # Forward declarations
 proc loadSheet(window: Window; this: SheetElement; url: URL; charset: Charset;
@@ -634,6 +644,7 @@ proc parentElement*(node: Node): Element
 proc parentNodeHost(node: Node): Node
 proc previousSibling*(node: Node): Node
 proc precedes(this, other: Node): bool
+proc rootNode*(node: Node): Node
 proc serializeFragment(res: var Growbuf; node: Node; writeShadow: bool)
 proc serializeFragmentInner*(res: var Growbuf; child: Node; parentType: TagType;
   writeShadow: bool)
@@ -651,6 +662,7 @@ proc firstElementChild*(node: ParentNode): Element
 
 proc addElementId(this: RootNode; element: Element)
 proc removeElementId(this: RootNode; element: Element)
+proc getSlot(this: RootNode; node: Node): HTMLSlotElement
 
 proc setData(ctx: JSContext; this: CharacterData; data: sink DOMStringEmpty)
 
@@ -709,6 +721,9 @@ proc shadowRoot(this: Element): ShadowRoot
 proc tagType*(element: Element; namespace = satNamespaceHTML): TagType
 
 proc globalCustomElements(this: ShadowRoot): CustomElementRegistry
+proc findSlot(shadow: ShadowRoot; node: Node; open = false): HTMLSlotElement
+proc assignSlottables(slot: HTMLSlotElement; shadow: ShadowRoot)
+proc assignFirstSlot(shadow: ShadowRoot; node: Node)
 
 proc tagType*(element: HTMLElement): TagType
 
@@ -942,6 +957,12 @@ iterator descendants*(node: ParentNode): Node {.inline.} =
     yield it
     it = it.nextDescendant(node.asNode)
 
+iterator descendantsIncl(node: ParentNode): Node {.inline.} =
+  var it = node.asNode
+  while it != nil:
+    yield it
+    it = it.nextDescendant(node.asNode)
+
 iterator descendantsShadowIncl(node: Node): Node {.inline.} =
   var it = node
   while it != nil:
@@ -981,6 +1002,10 @@ iterator sheets(this: SheetElement): CSSStylesheet {.inline.} =
     if sheet == tail:
       break
     sheet = sheet.next
+
+iterator activeNodes*(this: HTMLSlotElement): lent Node {.inline.} =
+  for node in this.nodes:
+    yield node
 
 proc tabIsEmpty(collection: ptr CollectionLikeObj): bool =
   collection == nil
@@ -1909,8 +1934,16 @@ proc checkPreInsertValidity(parent: ParentNode; node, before: Node;
     return err("document type can only be inserted into document")
   ok(parent)
 
+proc assignSlottableDescendants(root: Node) =
+  let root = root as ParentNode
+  let shadow = root as ShadowRoot
+  if root != nil:
+    for desc in root.descendantsIncl:
+      if (let slot = desc as HTMLSlotElement; slot != nil):
+        slot.assignSlottables(shadow)
+
 proc removeNodeInternal(node: Node; parent: ParentNode;
-    document: Document): Node =
+    document: Document; oldRootNode: Node): Node =
   # returns previousSibling
   document.invalidateCollectionsRemove(node)
   let next = node.internalNext
@@ -1944,21 +1977,20 @@ proc removeNodeInternal(node: Node; parent: ParentNode;
   let parentAsElement = parent as Element
   if parentAsElement != nil:
     parentAsElement.invalidate()
-    if parentAsElement.tagType == ttDetails:
-      let shadow = parentAsElement.shadowRoot
-      if shadow != nil:
-        if (let slot1 = shadow.asParentNode.firstChild as HTMLSlotElement;
-            slot1 != nil):
-          if (let i = slot1.nodes.find(node); i >= 0):
-            slot1.nodes.delete(i)
-          elif (let slot2 = slot1.asNode.nextSibling as HTMLSlotElement;
-              slot2 != nil):
-            let i = slot2.nodes.find(node)
-            if i >= 0:
-              slot2.nodes.delete(i)
+    let shadow = parentAsElement.shadowRoot
+    if shadow != nil:
+      let slot = shadow.asRootNode.getSlot(node)
+      if slot != nil:
+        slot.assignSlottables(shadow)
   else:
     # we're removing all elements; the document must still be invalidated
     document.invalid = true
+  if oldRootNode of ShadowRoot:
+    let shadow = ShadowRoot(oldRootNode)
+    let parentAsSlot = parent as HTMLSlotElement
+    if parentAsSlot != nil:
+      #TODO signal slot change if parent is slot without assigned nodes
+      discard shadow
   if nodeAsElement != nil:
     if parentAsElement != nil and next.parentNode == parent:
       # removed node was not the last one
@@ -1975,20 +2007,19 @@ proc removeImpl(parent: ParentNode; ctx: JSContext; node: Node;
   chaAssert document != nil
   #TODO live ranges
   let oldNextSibling = node.nextSibling
-  let oldPreviousSibling = node.removeNodeInternal(parent, document)
-  #TODO assigned
-  if oldRootNode of ShadowRoot:
-    let shadow = ShadowRoot(oldRootNode)
-    discard shadow
-    #TODO signal slot change if parent is slot without assigned nodes
+  let oldPreviousSibling = node.removeNodeInternal(parent, document,
+    oldRootNode)
   let parentConnected = oldRootNode.isConnected
   let oldRootDocumentLike = oldRootNode as RootNode
+  var slotRemoved = false
   for desc in node.descendantsShadowIncl:
-    #TODO assign slottables with parent's root & node
     let last = desc.lastChildSlow
     if last != nil and last.internalNext == oldRootNode: # update root
       last.internalNext = node
     if (let element = desc as Element; element != nil):
+      if (let slot = desc as HTMLSlotElement; slot != nil):
+        slotRemoved = true
+        slot.assignSlottables(node as ShadowRoot)
       if oldRootDocumentLike != nil:
         if element.id != satUempty:
         # try to remove from the old root; this might not do anything if
@@ -2008,6 +2039,8 @@ proc removeImpl(parent: ParentNode; ctx: JSContext; node: Node;
         document.shadowHead = next
       if next[] != nil:
         next[].prev = prev
+  if slotRemoved:
+    oldRootNode.assignSlottableDescendants()
   #TODO transient registered observers
   if not suppressObservers:
     parent.queueTreeMutationRecord(ctx, [], [node], oldPreviousSibling,
@@ -2103,6 +2136,7 @@ proc clone(node: Node; ctx: JSContext; document: Document; deep: bool;
       element.tagName)
     x.id = element.id
     x.name = element.name
+    x.slot = element.slot
     x.classList = element.classList
     x.attrs = element.attrs
     # Cloning steps
@@ -2288,8 +2322,15 @@ proc findAncestor*(node: Node; tagType: TagType): Element =
       return element
   return Element(nil)
 
-proc assignSlot(node: Node) =
-  discard
+proc assignedSlot(node: Node): HTMLSlotElement =
+  # Warning: this is *not* the same as the "assigned slot" in the spec.
+  # I have no idea why (other than making our lives harder).
+  let parent = node.parentElement
+  if parent != nil:
+    let shadow = parent.shadowRoot
+    if shadow != nil:
+      return shadow.findSlot(node, open = true)
+  HTMLSlotElement(nil)
 
 proc getLiveCollection*(node: Node; name: CollectionName): CollectionLike =
   # Returns the live collection with magic `name' rooted at `node'.
@@ -2858,17 +2899,6 @@ proc insertNodeInternal(parent: ParentNode; node, before: Node;
       nodeAsElement.internalElIndex = prev.internalElIndex + 1
     else:
       nodeAsElement.internalElIndex = 0
-  if parentAsElement != nil and parentAsElement.tagType == ttDetails:
-    let shadow = parentAsElement.shadowRoot
-    if shadow != nil:
-      if (let slot1 = shadow.asParentNode.firstChild as HTMLSlotElement;
-          slot1 != nil):
-        if node of Element and Element(node).tagType == ttSummary and
-            slot1.nodes.len == 0:
-          slot1.nodes.add(node)
-        elif (let slot2 = slot1.asNode.nextSibling as HTMLSlotElement;
-            slot2 != nil):
-          slot2.nodes.add(node)
 
 proc insert1(parent: ParentNode; ctx: JSContext; node, before: Node;
     postConnectionNodes: var seq[Element]) =
@@ -2882,19 +2912,21 @@ proc insert1(parent: ParentNode; ctx: JSContext; node, before: Node;
     let shadow = parentAsElement.shadowRoot
     if shadow != nil and shadow.slotAssignment == samNamed and
         (node of Element or node of Text):
-      node.assignSlot()
+      shadow.assignFirstSlot(node)
     if parentAsElement.tagType == ttSlot and rootNode of ShadowRoot:
       discard #TODO signal a slot change
     #TODO assign slottables for a tree with root
   if node.nextSibling == nil:
     node.internalNext = rootNode
   let rootDocumentLike = rootNode as RootNode
+  var slotInserted = false
   for desc in node.descendantsShadowIncl:
     let last = desc.lastChildSlow
     if last != nil and last.internalNext == node:
       # update root (but only if it isn't a shadow root inside node)
       last.internalNext = rootNode
     if (let element = desc as Element; element != nil):
+      slotInserted = slotInserted or element.tagType == ttSlot
       if element.id != satUempty:
         if element.asNode.rootNode == rootDocumentLike.asNode:
           # rootNode cannot be nil, so neither can rootDocumentLike here
@@ -2916,6 +2948,8 @@ proc insert1(parent: ParentNode; ctx: JSContext; node, before: Node;
           next[].prev = shadow.toWeak()
         shadow.next = next
         parentDocument.shadowHead = shadow.toWeak()
+  if slotInserted:
+    rootNode.assignSlottableDescendants()
 
 # WARNING ditto
 proc insert0(parent: ParentNode; ctx: JSContext; nodes: openArray[Node];
@@ -2970,10 +3004,11 @@ proc moveBefore(parent: ParentNode; ctx: JSContext; node, child: Node):
     return err("cannot insert element before document type")
   let document = parent.asNode.document
   let oldParent = node.parentNode
+  let oldRootNode = oldParent.asNode.rootNode
   #TODO live range pre-remove steps
-  let oldPreviousSibling = node.removeNodeInternal(oldParent, document)
+  let oldPreviousSibling = node.removeNodeInternal(oldParent, document,
+    oldRootNode)
   let oldNextSibling = node.nextSibling
-  #TODO assign slottables, trigger slot change, assign slottables for a tree
   #TODO transient registered observers
   #TODO live ranges
   let newPreviousSibling = if child != nil:
@@ -2982,26 +3017,30 @@ proc moveBefore(parent: ParentNode; ctx: JSContext; node, child: Node):
     parent.lastChild
   let parentAsElement = parent as Element
   parent.insertNodeInternal(node, child, parentAsElement)
-  #TODO assign slot, signal slot change, assign slottables for tree
-  let oldRootNodeLike = oldParent.asNode.rootNode as RootNode
+  let oldRootNodeLike = oldRootNode as RootNode
   let rootNode = parent.asNode.rootNode
   let rootNodeLike = rootNode as RootNode
   for desc in node.descendantsShadowIncl:
+    #TODO why is this a separate pass?
     let last = desc.lastChildSlow
     if last != nil and last.internalNext == node:
       # update root (but only if it isn't a shadow root inside node)
       last.internalNext = rootNode
+  var slotRemoved = false
   for desc in node.descendantsShadowIncl:
-    #TODO starting to think the last sibling = root hack is not the best
-    # idea after all...
     let descAsElement = desc as Element
     if descAsElement != nil:
+      if (let slot = desc as HTMLSlotElement; slot != nil):
+        slotRemoved = true
+        slot.assignSlottables(node as ShadowRoot)
       if oldRootNodeLike != nil:
         oldRootNodeLike.removeElementId(descAsElement)
       if rootNodeLike != nil:
         rootNodeLike.addElementId(descAsElement)
       descAsElement.movingSteps(descAsElement.asNode == node, oldParent)
     #TODO connectedMoveCallback
+  if slotRemoved:
+    oldRootNode.assignSlottableDescendants()
   oldParent.queueTreeMutationRecord(ctx, [], [node], oldPreviousSibling,
     oldNextSibling)
   parent.queueTreeMutationRecord(ctx, [node], [], newPreviousSibling, child)
@@ -3110,6 +3149,70 @@ proc getElementById(this: RootNode; ctx: JSContext; val: JSValueConst):
 proc removeElementId(this: RootNode; element: Element) =
   tabDelImpl(this.elementIdMap, this.elementIdMapLoad, addr element[],
     element.id.hash())
+
+proc tabKeyEq(item: SlotMapItem; node: Node): bool =
+  # note: we depend on a weak ref pointer implementation detail here
+  item.node == node
+
+proc tabIsEmpty(item: SlotMapItem): bool =
+  # ditto
+  item.node.p == nil
+
+proc tabHashFast(item: SlotMapItem): int =
+  item.hcache
+
+proc unsetSlot(this: RootNode; node: Node) =
+  tabDelImpl(this.slotMap, this.slotMapLoad, node, hash(node))
+
+proc setSlot0(this: RootNode; item: SlotMapItem): bool =
+  let mask = this.slotMap.len - 1
+  var item = item
+  let hcache = item.hcache
+  var home = hcache and mask
+  var deadNode: ptr NodeObj = nil
+  while true:
+    for i, it in this.slotMap.mtabPairs(home):
+      if it.node[] == nil:
+        if it.node.p != nil:
+          # weak reference stuck in the table; clear & then redo
+          # (this is horrible, but doing it in the finalizer is harder &
+          # slower.)
+          break
+        it = item
+        break
+      if it.hcache == item.hcache and it.node == item.node:
+        # already in table
+        it = item
+        return false
+      if tabSwap(home, it.hcache, i, mask): # displace
+        swap(it, item)
+    if deadNode == nil:
+      break
+    this.unsetSlot(cast[Node](deadNode))
+    deadNode = nil
+  true
+
+proc setSlot(this: RootNode; node: Node; slot: HTMLSlotElement) =
+  let item = SlotMapItem(
+    hcache: hash(cast[pointer](node)),
+    node: node.toWeak(),
+    slot: slot.toWeak()
+  )
+  for it in this.slotMap.prepareTableAdd(this.slotMapLoad, init = 4):
+    if it.node[] != nil:
+      discard this.setSlot0(it)
+  this.slotMapLoad += int(this.setSlot0(item))
+
+proc getSlot(this: RootNode; node: Node): HTMLSlotElement =
+  if this.slotMap.len <= 0:
+    return HTMLSlotElement(nil)
+  let hcache = hash(cast[pointer](node))
+  for i, it in this.slotMap.tabPairs(hcache):
+    if it.node[] == nil:
+      break
+    if it.node[] == node:
+      return it.slot[]
+  return HTMLSlotElement(nil)
 
 jsClassPublicDef(RootNode): # fake class
   jsextends ParentNodeDef
@@ -3267,6 +3370,9 @@ jsClassPublicDef(Text):
       {.jsctor.} =
     let window = ctx.getGlobal()
     window.document.createTextNode(data)
+
+  proc assignedSlot(this: Text): HTMLSlotElement {.jsfget.} =
+    this.asNode.assignedSlot
 
 # CDATASection
 proc newCDATASection(document: Document; data: sink DOMString): CDATASection =
@@ -3454,6 +3560,10 @@ proc adopt(document: Document; node: Node; ctx: JSContext) =
           #TODO custom element registry, img relevant mutations, adoptedCallback
           if (let templ = element as HTMLTemplateElement; templ != nil):
             document.adopt(templ.content.asNode, ctx)
+        if (let slot = oldDocument.asRootNode.getSlot(desc); slot != nil):
+          # move manual slot assingment to new document
+          oldDocument.asRootNode.unsetSlot(desc)
+          document.asRootNode.setSlot(desc, slot)
 
 proc getCookieWindow(ctx: JSContext; document: Document): Opt[Window] =
   let window = document.window
@@ -5356,9 +5466,24 @@ proc reflectAttr(element: Element; ctx: JSContext; name: CAtom;
     if element.id != satUempty and root != nil:
       root.addElementId(element)
   of satName:
+    let oldName = move(element.name)
     element.name = value.toAtom()
+    if (let element = element as HTMLSlotElement; element != nil):
+      if oldName != name and (oldName != satUempty or name != CAtomNull) and
+          (oldName != CAtomNull or name != satUempty):
+        element.asNode.rootNode.assignSlottableDescendants()
   of satClass:
     element.reflectTokens(element.classList, satClass, value.asStr)
+  of satSlot:
+    let slot = value.asStr.toAtom()
+    if element.slot != slot:
+      element.slot = slot
+      if (let parent = element.asNode.parentElement; parent != nil):
+        if (let shadow = parent.shadowRoot; shadow != nil):
+          let slot = shadow.asRootNode.getSlot(element.asNode)
+          if slot != nil:
+            slot.assignSlottables(shadow)
+          shadow.assignFirstSlot(element.asNode)
   #TODO internalNonce
   of satStyle:
     if value != nil:
@@ -5628,6 +5753,7 @@ proc setAttrNS(element: Element; ctx: JSContext; namespace: CAtomNullable;
     element.asNode.queueMutationRecord(ctx, mrtAttributes, localName,
       namespace, old.toStrNil(), [], [], Node(nil), Node(nil))
     element.attrs[u].value = value.asStr
+    #TODO only if namespace is null
     element.reflectAttr(ctx, element.attrs[u], old.toStrNil())
   else:
     element.asNode.queueMutationRecord(ctx, mrtAttributes, localName,
@@ -5644,6 +5770,7 @@ proc setAttrNS(element: Element; ctx: JSContext; namespace: CAtomNullable;
       for k, attr in map.attrlist.mypairs:
         if attr.dataIdx >= u:
           inc attr.dataIdx
+    #TODO only if namespace is null
     element.reflectAttr(ctx, element.attrs[u], str(nil))
   ok()
 
@@ -6236,6 +6363,9 @@ jsClassPublicDef(Element):
         prev.data.asStr &= next.data.asStr
     return JS_UNDEFINED
 
+  proc assignedSlot(this: Element): HTMLSlotElement {.jsfget.} =
+    this.asNode.assignedSlot
+
 # AttrDummyElement
 jsClassDef(AttrDummyElement): # fake class
   jsextends ElementDef
@@ -6248,6 +6378,64 @@ proc globalCustomElements(this: ShadowRoot): CustomElementRegistry =
   if not document.customElements.scoped:
     return document.customElements
   return CustomElementRegistry(nil)
+
+proc findSlot(shadow: ShadowRoot; node: Node; open = false): HTMLSlotElement =
+  if not open or shadow.mode == srmOpen:
+    let nodeAsElement = node as Element
+    var name = if nodeAsElement != nil:
+      nodeAsElement.slot
+    else:
+      satUempty.view()
+    var idx = 0'u # index of slot to take (0 -> first with matching name)
+    let host = shadow.host
+    if host.tagType == ttDetails:
+      if nodeAsElement != nil and nodeAsElement.tagType == ttSummary and
+          host.asParentNode.findFirstChildOf(ttSummary) == nodeAsElement:
+        idx = 1 # summary
+      else:
+        idx = 2 # remaining descendants
+    let idx0 = idx
+    #TODO could optimize by e.g. caching singly linked list of slots in
+    # ShadowRoot
+    for desc in shadow.asParentNode.descendants:
+      let slot = desc as HTMLSlotElement
+      if slot != nil:
+        let found = case shadow.slotAssignment
+        of samManual: node in slot.nodes
+        of samNamed:
+          dec idx
+          idx0 == 0 and slot.name == CAtomNull and name == satUempty or
+            slot.name == name or idx == 0
+        if found:
+          return slot
+  HTMLSlotElement(nil)
+
+proc assignSlottables(slot: HTMLSlotElement; shadow: ShadowRoot) =
+  # Note: shadow may be nil.
+  let old = move(slot.nodes)
+  if shadow != nil:
+    for node in old:
+      shadow.asRootNode.unsetSlot(node)
+    if shadow.slotAssignment == samManual:
+      for node in slot.manual:
+        let node {.cursor.} = node[]
+        if node != nil and shadow.host.asParentNode == node.parentNode:
+          slot.nodes.add(node)
+          shadow.asRootNode.setSlot(node, slot)
+    else:
+      for node in shadow.host.asParentNode.childList:
+        if node of Text or node of Element:
+          let foundSlot = shadow.findSlot(node)
+          if foundSlot == slot:
+            slot.nodes.add(node)
+            shadow.asRootNode.setSlot(node, slot)
+  #TODO signal slot change if old != slot.nodes
+
+proc assignFirstSlot(shadow: ShadowRoot; node: Node) =
+  # shadow is node.parentElement?.shadowRoot
+  let slot = shadow.findSlot(node)
+  if slot != nil:
+    slot.assignSlottables(shadow)
 
 jsClassPublicDef(ShadowRoot):
   jsextends DocumentFragmentDef
@@ -7128,8 +7316,10 @@ jsClassDef(HTMLCanvasElement):
 # <details>
 proc initDetails(this: HTMLElement; ctx: JSContext; document: Document):
     Opt[void] =
-  let shadow = this.asElement.attachShadowInternal(ShadowRootInit(),
-    document.customElements)
+  let shadow = this.asElement.attachShadowInternal(
+    ShadowRootInit(mode: srmClosed, slotAssignment: samNamed),
+    document.customElements
+  )
   let defaultSummary = document.newHTMLElement(ctx, ttSummary)
   let text = document.createTextNode(domStr("Details"))
   let slot1 = document.newHTMLElement(ctx, ttSlot)
@@ -7762,6 +7952,10 @@ jsClassPublicDef(HTMLScriptElement):
       {.jsfset: "text".} =
     this.asParentNode.replaceAll(ctx, ds)
 
+# <slot>
+type AssignedNodesOptions = object of JSDict
+  flatten {.jsdefault.}: bool
+
 jsClassDef(HTMLSlotElement):
   jsextends HTMLElementDef
 
@@ -7769,6 +7963,59 @@ jsClassDef(HTMLSlotElement):
       {.jsmark.} =
     for it in this.nodes:
       rt.markObj(it, markFunc)
+
+  proc assignedNodes(this: HTMLSlotElement; elementOnly: bool;
+      options = AssignedNodesOptions()): seq[Node] {.
+      jsmfunc("assignedNodes", false), jsmfunc("assignedElements", true).} =
+    var nodes: seq[Node] = @[]
+    for node in this.nodes:
+      if elementOnly or node of Element:
+        if options.flatten and
+            (let slot = node as HTMLSlotElement; slot != nil):
+          #TODO remove recursion
+          nodes.add(slot.assignedNodes(elementOnly, options))
+        else:
+          nodes.add(node)
+    nodes
+
+  proc assign(ctx: JSContext; this: HTMLSlotElement;
+      jsNodes: varargs[JSValueConst]): Opt[void] {.jsfunc.} =
+    var nodes = newSeqOfCap[JSWeakRef[NodeObj]](jsNodes.len)
+    for i in 0 ..< jsNodes.len:
+      let node = if (var element: Element;
+          ctx.fromJS(jsNodes[i], element).isOk):
+        element.asNode
+      else:
+        var text: Text
+        ?ctx.fromJS(jsNodes[i], text)
+        text.asNode
+      let weak = node.toWeak()
+      if weak notin nodes:
+        nodes.add(weak)
+    let old = move(this.manual)
+    for node in old:
+      let node {.cursor.} = node[]
+      if node == nil:
+        continue
+      let slot = node.document.asRootNode.getSlot(node)
+      if slot != nil:
+        node.document.asRootNode.unsetSlot(node)
+    for weakNode in nodes:
+      let node {.cursor.} = weakNode[]
+      let oldSlot = node.document.asRootNode.getSlot(node)
+      if oldSlot != nil:
+        var i = 0
+        while i < oldSlot.manual.len:
+          if oldSlot.manual[i] == node:
+            break
+          inc i
+        if i < oldSlot.manual.len:
+          oldSlot.manual.delete(i)
+      # setSlot implicitly overrides the old slot assignment
+      node.document.asRootNode.setSlot(node, this)
+    this.manual = nodes
+    this.asNode.rootNode.assignSlottableDescendants()
+    ok()
 
 # <table>
 proc deleteRow(ctx: JSContext; rows: HTMLCollection; index: int32): Opt[void] =
@@ -8113,6 +8360,7 @@ proc newElement(document: Document; ctx: JSContext;
   else:
     jsNew ElementObj()
   element.id = satUempty.view()
+  element.slot = satUempty.view()
   element.custom = if localName.isValidCustomElementName():
     cesUndefined
   else:

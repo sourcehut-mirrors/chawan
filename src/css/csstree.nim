@@ -469,14 +469,15 @@ proc addAnchorChildren(frame: var TreeFrame; anchor: HTMLAnchorElement) =
   frame.addElementChildren()
 
 proc addSlotChildren(frame: var TreeFrame; slot: HTMLSlotElement) =
-  if slot.nodes.len > 0:
-    for it in slot.nodes:
-      if it of Element:
-        frame.addElement(Element(it))
-      elif it of Text:
-        #TODO collapse subsequent text nodes into one StyledNode
-        frame.addText(Text(it).data.asStr)
-  else:
+  var active = false
+  for it in slot.activeNodes:
+    active = true
+    if it of Element:
+      frame.addElement(Element(it))
+    elif it of Text:
+      #TODO collapse subsequent text nodes into one StyledNode
+      frame.addText(Text(it).data.asStr)
+  if not active:
     frame.addElementChildren()
 
 proc addProgress(frame: var TreeFrame; element: Element) =
