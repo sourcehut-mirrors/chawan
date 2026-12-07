@@ -519,7 +519,7 @@ proc maybeReshape(bc: BufferContext; suppressFouc = false) =
   let document = bc.document
   if document == nil or not document.invalid:
     return # not parsed yet, or no change between previous layout
-  let rootElement = document.documentElement
+  let rootElement = document.asParentNode.firstElementChild
   if rootElement == nil:
     # lost all elements (e.g. document.documentElement.remove() called)
     bc.lines.setLen(0)
@@ -882,8 +882,10 @@ proc getTitle(bc: BufferContext; handle: PagerHandle): Str {.proxy: pfTask.} =
   return str("")
 
 proc forceReshape(bc: BufferContext; handle: PagerHandle) {.proxy.} =
-  if bc.document != nil and bc.document.documentElement != nil:
-    bc.document.documentElement.invalidate()
+  if bc.document != nil:
+    let root = bc.document.asParentNode.firstElementChild
+    if root != nil:
+      root.invalidate()
   bc.rootBox = nil
   if bc.document != nil:
     bc.document.invalid = true

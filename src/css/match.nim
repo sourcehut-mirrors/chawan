@@ -134,7 +134,8 @@ proc matches(element, scope: Element; pc: PseudoClass;
     hasDeps = true
     depends.add(element, dtHover)
     return element.hover
-  of pcRoot: return element == element.asNode.document.documentElement
+  of pcRoot:
+    return element == element.asNode.document.asParentNode.firstElementChild
   of pcChecked:
     if (let element = element as HTMLInputElement; element != nil):
       hasDeps = true
