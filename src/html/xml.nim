@@ -5,6 +5,7 @@
 import config/conftypes
 import html/catom
 import html/dom
+import html/window
 import io/console
 import io/dynstream
 import js/jsbind

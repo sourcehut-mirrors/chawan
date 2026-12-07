@@ -4,7 +4,6 @@ import config/conftypes
 import css/cssparser
 import css/cssvalues
 import html/catom
-import html/script
 import utils/cowstr
 import utils/dtoawrap
 import utils/opt
@@ -416,7 +415,9 @@ proc parseMediaQueryList*(ctx: var CSSParser; attrs: ptr WindowAttributes):
 
 type
   MediaApplyContext = object
-    env: ptr EnvironmentSettings
+    scripting: ScriptingMode
+    headless: HeadlessMode
+    contentType: CAtom
     attrsp: ptr WindowAttributes
 
 proc appliesLR(feature: MediaFeature; n: float32): bool =
@@ -451,13 +452,13 @@ proc applies(ctx: MediaApplyContext; feature: MediaFeature): bool =
     return feature.appliesLR(float32(ctx.attrsp.heightPx))
   of mftScripting:
     case feature.ms
-    of msNone: return ctx.env.scripting == smFalse
+    of msNone: return ctx.scripting == smFalse
     of msInitialOnly:
-      return ctx.env.scripting != smFalse and ctx.env.headless == hmDump
+      return ctx.scripting != smFalse and ctx.headless == hmDump
     of msEnabled:
-      return ctx.env.scripting != smFalse and ctx.env.headless != hmDump
+      return ctx.scripting != smFalse and ctx.headless != hmDump
   of mftContentType:
-    return ctx.env.contentType.equalsIgnoreCase(feature.a)
+    return ctx.contentType.equalsIgnoreCase(feature.a)
 
 proc applies(ctx: MediaApplyContext; mq: MediaQuery): bool =
   case mq.t
@@ -473,12 +474,15 @@ proc applies(ctx: MediaApplyContext; mqlist: seq[MediaQuery]): bool =
       return true
   return false
 
-proc applies*(mqlist: seq[MediaQuery]; env: ptr EnvironmentSettings): bool =
-  let ctx = MediaApplyContext(env: env, attrsp: env.attrsp)
-  return ctx.applies(mqlist)
-
-proc appliesScript*(mqlist: seq[MediaQuery]; env: ptr EnvironmentSettings): bool =
-  let ctx = MediaApplyContext(env: env, attrsp: env.scriptAttrsp)
+proc applies*(mqlist: seq[MediaQuery]; attrsp: ptr WindowAttributes;
+    scripting: ScriptingMode; headless: HeadlessMode; contentType: CAtom):
+    bool =
+  let ctx = MediaApplyContext(
+    attrsp: attrsp,
+    scripting: scripting,
+    headless: headless,
+    contentType: contentType
+  )
   return ctx.applies(mqlist)
 
 {.pop.} # raises: []

@@ -9,7 +9,7 @@ import html/chadombuilder
 import html/dom
 import html/domexception
 import html/event
-import html/script
+import html/window
 import io/dynstream
 import js/constcharp
 import js/cutils
@@ -147,7 +147,7 @@ proc handleErrors(window: Window; this: XMLHttpRequest; ctx: JSContext):
       return err()
   ok()
 
-type XHROpaque* {.final.} = ref object of RootObj
+type XHROpaque {.final.} = ref object of RootObj
   this: XMLHttpRequest
   window: Window
   len: int64
@@ -191,10 +191,6 @@ proc onFinishXHR(response: Response; success: bool) =
   else:
     this.response = makeNetworkError()
     discard window.handleErrors(this, nil)
-
-proc mark*(rt: JSRuntime; opaque: XHROpaque; markFunc: JS_MarkFunc) =
-  rt.markObj(opaque.this, markFunc)
-  rt.markObj(opaque.window, markFunc)
 
 proc sendAsync(opaque: RootRef; response: Response) =
   let env = XHROpaque(opaque)

@@ -7,6 +7,7 @@ import html/catom
 import html/dom
 import html/event
 import html/form
+import html/window
 import html/xml
 import js/fromjs
 import js/jsbind

@@ -4,7 +4,7 @@ import css/cssparser
 import css/cssvalues
 import css/mediaquery
 import html/catom
-import html/script
+import html/window
 import js/jsref
 import server/url
 import utils/cowstr
@@ -40,7 +40,7 @@ type
 
   CSSStylesheet* = ref object
     s*: StyleState
-    settings: ptr EnvironmentSettings
+    settings: EnvironmentSettings
     # doubly linked list of all sheets in the document
     # (prev is unset for UA/user style)
     prev*: CSSStylesheet
@@ -385,7 +385,7 @@ proc addAtRule(sheet: CSSStylesheet; atrule: CSSAtRule; base: URL;
   of cartMedia:
     var ctx = initCSSParser(atrule.prelude)
     let query = ctx.parseMediaQueryList(sheet.settings.attrsp)
-    if query.applies(sheet.settings):
+    if query.appliesSheet(sheet.settings):
       var ctx = initCSSParser(atrule.oblock)
       sheet.addRules(ctx, topLevel = false, base = URL(nil), layer)
   of cartLayer:
@@ -418,7 +418,7 @@ proc addAtRule(sheet: CSSStylesheet; atrule: CSSAtRule; base: URL;
   ok()
 
 proc parseStylesheet*(iq: sink Str; title: Str; base: URL;
-    settings: ptr EnvironmentSettings; origin: CSSOrigin; layer: CAtom):
+    settings: EnvironmentSettings; origin: CSSOrigin; layer: CAtom):
     CSSStylesheet =
   var ctx = initCSSParser(iq)
   let sheet = CSSStylesheet(

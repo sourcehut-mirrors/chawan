@@ -11,7 +11,6 @@ import css/color
 import css/cssparser
 import css/cssvalues
 import encoding/charset
-import html/script
 import io/chafile
 import io/dynstream
 import js/constcharp

@@ -1,6 +1,5 @@
 {.push raises: [].}
 
-import html/script
 import io/dynstream
 import io/packetreader
 import io/packetwriter
@@ -44,6 +43,34 @@ type
     caAnonymous = "anonymous"
     caUseCredentials = "use-credentials"
 
+  CredentialsMode* = enum
+    cmSameOrigin = "same-origin"
+    cmOmit = "omit"
+    cmInclude = "include"
+
+  RequestDestination* = enum
+    rdNone = ""
+    rdAudio = "audio"
+    rdAudioworklet = "audioworklet"
+    rdDocument = "document"
+    rdEmbed = "embed"
+    rdFont = "font"
+    rdFrame = "frame"
+    rdIframe = "iframe"
+    rdImage = "image"
+    rdJson = "json"
+    rdManifest = "manifest"
+    rdObject = "object"
+    rdPaintworklet = "paintworklet"
+    rdReport = "report"
+    rdScript = "script"
+    rdServiceworker = "serviceworker"
+    rdSharedworker = "sharedworker"
+    rdStyle = "style"
+    rdTrack = "track"
+    rdWorker = "worker"
+    rdXslt = "xslt"
+
 type
   RequestOriginType* = enum
     rotClient, rotOrigin
@@ -61,7 +88,7 @@ type
     case t*: RequestWindowType
     of rwtClient, rwtNoWindow: discard
     of rwtWindow:
-      window*: EnvironmentSettings
+      window*: JSRootRef
 
   RequestBodyType* = enum
     rbtNone, rbtString, rbtBlob, rbtMultipart, rbtOutput, rbtCache
@@ -123,7 +150,7 @@ type
     destination*: RequestDestination
     origin*: RequestOrigin
     window*: RequestWindow
-    client*: EnvironmentSettings
+    client*: JSRootRef
 
   Request* = JSRef[RequestObj]
 

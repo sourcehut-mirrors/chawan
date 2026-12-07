@@ -28,7 +28,6 @@ import std/posix
 import config/conftypes
 import config/cookie
 import config/mailcap
-import html/script
 import io/dynstream
 import io/packetreader
 import io/packetwriter

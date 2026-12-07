@@ -101,4 +101,8 @@ proc writeException*(console: Console; ctx: JSContext) =
   console.write(ctx.getExceptionMsg())
   console.flush()
 
+proc logException*(ctx: JSContext) =
+  let console = ctx.getConsole()
+  console.writeException(ctx)
+
 {.pop.} # raises: []

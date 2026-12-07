@@ -10,6 +10,7 @@ import html/catom
 import html/dom
 import html/domexception
 import html/event
+import html/window
 import js/fromjs
 import js/jsbind
 import js/jsnull

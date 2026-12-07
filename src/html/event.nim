@@ -2,7 +2,7 @@
 
 import html/catom
 import html/domexception
-import html/script
+import io/console
 import js/fromjs
 import js/jsbind
 import js/jsnull

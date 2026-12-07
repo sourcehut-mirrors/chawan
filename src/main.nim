@@ -7,9 +7,8 @@ import config/config
 import config/conftypes
 import encoding/charset
 import html/catom
-import html/dom
 import html/env
-import html/script
+import html/window
 import io/chafile
 import io/console
 import io/dynstream

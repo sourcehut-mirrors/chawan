@@ -19,11 +19,9 @@ import html/domcanvas
 import html/domexception
 import html/domrect
 import html/event
-import html/performance
-import html/script
+import html/window
 import io/console
 import io/dynstream
-import io/timeout
 import js/fromjs
 import js/jsbind
 import js/jsnull
@@ -108,38 +106,6 @@ type
     bmp: NetworkBitmap
     cacheId: int
     subtype: Str
-
-  Window* = JSRef[WindowObj]
-
-  WindowObj* = object of EventTargetObj
-    bc*: RootRef # backref to BufferContext
-    console*: Console
-    event*: Event
-    settings*: EnvironmentSettings
-    loader*: FileLoader
-    jsctx*: JSContext
-    document*: Document
-    timeouts*: TimeoutState
-    importMapsAllowed*: bool
-    dangerAlwaysSameOrigin*: bool # for client, insecure if Window sets true
-    remoteSheetNum*: uint32
-    loadedSheetNum*: uint32
-    remoteImageNum*: uint32
-    loadedImageNum*: uint32
-    imageURLCache*: StrMap
-    svgCache*: StrMap
-    corsCache*: StrMap
-    # ID of the next image
-    imageId*: int
-    # list of streams that must be closed for canvas rendering on load
-    pendingCanvasCtls*: seq[CanvasRenderingContext2D]
-    imageTypes*: MimeTypesImages
-    userAgent*: Str
-    referrer*: Str
-    internalPerformance*: Performance # may be nil
-    timeOrigin*: float64
-    urandom*: PosixStream
-    history*: History # may be nil
 
   CECallbackType = enum
     cctConnected = "connectedCallback"
@@ -819,9 +785,6 @@ proc parseDocumentWriteChunk(wrapper: RootRef) {.importc: "cha_$1".}
 proc applyStyle(element: Element) {.importc: "cha_$1".}
 proc getClientRects(element: Element; firstOnly, blockOnly: bool): seq[DOMRect]
   {.importc: "cha_$1".}
-proc sheetLoaded(bc: RootRef) {.importc: "cha_$1".}
-proc imageLoaded(bc: RootRef) {.importc: "cha_$1".}
-proc navigate(bc: RootRef; url: URL) {.importc: "cha_$1".}
 proc ensureLayout(bc: RootRef; element: Element) {.importc: "cha_$1".}
 proc clickCallback(bc: RootRef; element: HTMLElement) {.importc: "cha_$1".}
 proc insertionStepsForm(element: Element) {.importc: "cha_$1".}
@@ -871,6 +834,12 @@ template asHTMLHyperlinkElement*[T: HTMLHyperlinkElementObj](x: JSRef[T]):
 template asElementAccessor[T: ElementAccessorObj](x: JSRef[T]):
     ElementAccessor =
   ElementAccessor(x)
+
+template document*(window: Window): Document =
+  Document(window.internalDocument)
+
+template `document=`*(window: Window; document: Document) =
+  window.internalDocument = document.asEventTarget
 
 # Iterators
 iterator childList*(node: ParentNode): Node {.inline.} =
@@ -1034,38 +1003,6 @@ iterator liveCollections(document: Document; node: Node): lent CollectionLike =
   for it in document.liveCollections.tabGetAll(node):
     yield CollectionLike(it)
 
-# Window/Global
-# For now, these are the same; on an API level however, getGlobal is
-# guaranteed to be non-null, while getWindow may return null in the
-# future.  (This is in preparation for Worker support.)
-proc getGlobal*(ctx: JSContext): Window =
-  cast[Window](ctx.getOpaque().globalObj)
-
-proc getWindow*(ctx: JSContext): Window =
-  cast[Window](ctx.getOpaque().globalObj)
-
-proc getAPIBaseURL(ctx: JSContext): URL {.exportc: "cha_$1".} =
-  let window = ctx.getWindow()
-  if window == nil or window.document == nil:
-    return URL(nil)
-  return window.document.baseURL
-
-proc getOrigin(ctx: JSContext): Origin {.exportc: "cha_$1".} =
-  ctx.getGlobal().settings.origin
-
-proc consoleError*(ctx: JSContext; ss: varargs[Str]) {.exportc: "cha_$1".} =
-  ctx.getGlobal().console.error(ss)
-
-proc setEvent(ctx: JSContext; event: Event): Event {.exportc: "cha_$1".} =
-  let window = ctx.getWindow()
-  if window != nil:
-    let res = move(window.event)
-    window.event = event
-    return res
-  Event(nil)
-
-const WindowEvents* = [satError, satLoad, satFocus, satBlur, satMessage]
-
 proc isHTMLElementOf(this: Collection; node: Node): bool =
   let element = node as HTMLElement
   element != nil and element.localName in this.atoms
@@ -1112,78 +1049,18 @@ proc isLink(this: Collection; node: Node): bool =
   element != nil and element.tagType in {ttA, ttArea} and
     element.asElement.attrb(satHref)
 
-proc logException(window: Window; url: URL) =
-  window.console.error(str("Exception in document"), url.toStr(),
-    window.jsctx.getExceptionMsg())
+proc getAPIBaseURL(ctx: JSContext): URL {.exportc: "cha_$1".} =
+  let window = ctx.getWindow()
+  if window == nil or window.document == nil:
+    return URL(nil)
+  return window.document.baseURL
 
-proc isSameOrigin*(window: Window; origin: Origin): bool =
-  if window.dangerAlwaysSameOrigin: # for client
-    return true
-  return window.settings.origin.isSameOrigin(origin)
+proc getDocumentURL(document: EventTarget): URL {.exportc: "cha_$1".} =
+  (document as Document).url
 
-proc checkCORSResponse(input: Request; response: Response;
-    requestOrigin: ByteString): bool =
-  if response.status notin 200'u16..299'u16:
-    return false
-  let origin = response.headers.getAll(byteStr("Access-Control-Allow-Origin"))
-  if origin.len == 0:
-    return false
-  if origin == "*" and input.credentials != cmInclude:
-    return true
-  if origin != requestOrigin:
-    return false
-  input.credentials != cmInclude or
-    response.headers.getAll(byteStr("Access-Control-Allow-Credentials")) ==
-      "true"
-
-proc checkCORSRequest*(window: Window; input: Request): bool =
-  if input.url.schemeType == stData:
-    return true
-  if window.isSameOrigin(input.url.origin):
-    return true
-  #TODO redirect-taint
-  let requestOrigin = window.settings.origin.toStr().asByteString
-  if input.url.scheme != Str(requestOrigin).until(':'):
-    return false
-  if window.corsCache.getOrDefault(input.url.toStr()) != nil:
-    return false
-  input.headers[byteStr("Origin")] = requestOrigin
-  let headers = newHeaders(hgRequest, @{byteStr("Origin"): requestOrigin})
-  if headers == nil:
-    return false
-  let request = newRequest(input.url, hmOptions, headers)
-  if request == nil:
-    return false
-  let response = window.loader.doRequest(request)
-  if response == nil:
-    return false
-  window.loader.close(response)
-  if not checkCORSResponse(input, response, requestOrigin):
-    window.corsCache.put(StrMapItem(s: input.url.toStr()))
-    return false
-  true
-
-proc fetch*(window: Window; input: Request; finish: FetchFinish;
-    opaque: RootRef) =
-  if window.checkCORSRequest(input):
-    window.loader.fetch(input, finish, opaque)
-
-proc corsFetch(window: Window; input: Request; finish: FetchFinish;
-    opaque: RootRef) =
-  if not window.settings.images and input.url.scheme.startsWith("img-codec+"):
-    finish(opaque, Response(nil))
-    return
-  window.loader.fetch(input, finish, opaque)
-
-proc sheetLoaded(window: Window) =
-  inc window.loadedSheetNum
-  if window.bc != nil:
-    sheetLoaded(window.bc)
-
-proc imageLoaded*(window: Window) =
-  inc window.loadedImageNum
-  if window.bc != nil:
-    imageLoaded(window.bc)
+proc getDocumentCustomElements(ctx: JSContext; document: EventTarget): JSValue
+    {.exportc: "cha_$1".} =
+  ctx.toJS((document as Document).customElements)
 
 proc importSheetFinish(window: Window; this: SheetElement;
     res: LoadSheetResult; env: ParseSheetEnv; i: int) =
@@ -1208,7 +1085,7 @@ proc parseStylesheet(window: Window; this: SheetElement; s: Str;
     baseURL: URL; charset: Charset; layer: CAtom; finish: LoadSheetFinish;
     parseEnv: ParseSheetEnv; i: int) =
   let title = this.asElement.attr(satTitle)
-  let sheet = s.parseStylesheet(title, baseURL, addr window.settings, coAuthor,
+  let sheet = s.parseStylesheet(title, baseURL, window.settings, coAuthor,
     layer)
   if sheet.s.importList.len == 0:
     let res = LoadSheetResult(head: sheet, tail: sheet)
@@ -1253,7 +1130,7 @@ proc cssDecode(iq: Str; fallback: Charset): Str =
   iq.toOpenArray(offset, iq.high).decodeAll(charset)
 
 type
-  LoadSheetEnv* {.final.} = ref object of BlobOpaque
+  LoadSheetEnv {.final.} = ref object of BlobOpaque
     window: Window
     this: SheetElement
     url: URL
@@ -1262,11 +1139,6 @@ type
     layer: CAtom
     i: int
     parseEnv: ParseSheetEnv
-
-proc mark*(rt: JSRuntime; env: LoadSheetEnv; markFunc: JS_MarkFunc) =
-  rt.markObj(env.window, markFunc)
-  rt.markObj(env.this, markFunc)
-  rt.markObj(env.url, markFunc)
 
 proc onFinishCSSText(response: Response; success: bool) =
   let env = LoadSheetEnv(response.opaque)
@@ -1321,7 +1193,7 @@ proc loadLinkFinish(window: Window; this: SheetElement;
   if media != "":
     var ctx = initCSSParser(media)
     let media = ctx.parseMediaQueryList(window.settings.attrsp)
-    applies = media.applies(addr window.settings)
+    applies = media.appliesSheet(window.settings)
   # Note: we intentionally load all sheets first and *then* check
   # whether media applies, to prevent media query based tracking.
   #TODO should we really keep the current sheet if the result is nil?
@@ -1347,22 +1219,6 @@ proc loadLink(window: Window; link: HTMLLinkElement) =
   if url != nil:
     inc window.remoteSheetNum
     window.loadSheet(link.asSheetElement, url, loadLinkFinish)
-
-proc getImageId*(window: Window): int =
-  let id = window.imageId
-  inc window.imageId
-  id
-
-proc fireEvent*(ctx: JSContext; event: Event; target: EventTarget) =
-  discard ctx.dispatch(target, event)
-
-proc fireEvent*(window: Window; event: Event; target: EventTarget) =
-  window.jsctx.fireEvent(event, target)
-
-proc fireEvent*(window: Window; name: StaticAtom; target: EventTarget;
-    bubbles, cancelable: bool) =
-  let event = newTrustedEvent(name, target, bubbles, cancelable)
-  window.fireEvent(event, target)
 
 type LoadEnv {.final.} = ref object of JSTaskEnv
   element: HTMLImageElement
@@ -1520,10 +1376,6 @@ proc loadImage*(window: Window; image: HTMLImageElement) =
   let request = newRequest(url, headers = headers)
   window.corsFetch(request, loadImage0, cachedURL)
 
-proc navigate*(window: Window; url: URL) =
-  if window.bc != nil:
-    navigate(window.bc, url)
-
 proc ensureLayout(window: Window; element: Element) =
   if window.bc != nil:
     ensureLayout(window.bc, element)
@@ -1554,15 +1406,17 @@ proc windowChange*(window: Window) =
       if sheet.media != "":
         var ctx = initCSSParser(sheet.media)
         let media = ctx.parseMediaQueryList(window.settings.attrsp)
-        sheet.applies = media.applies(addr window.settings)
+        sheet.applies = media.appliesSheet(window.settings)
       sheet = sheet.next
     if shadow == nil:
       break
     sheet = shadow.authorSheetsHead
     shadow = shadow.next[]
 
-proc getComputedStyle0*(ctx: JSContext; window: Window; element: Element;
-    pseudoElt: JSValueConst): Opt[CSSStyleDeclaration] =
+proc getComputedStyleImpl(ctx: JSContext; window: Window;
+    jsElement, pseudoElt: JSValueConst): JSValue {.exportc: "cha_$1".} =
+  var element: Element
+  ?ctx.fromJS(jsElement, element)
   var pseudo = peNone
   if not JS_IsUndefined(pseudoElt):
     # This isn't what the spec says, but it seems to be what others do.
@@ -1575,19 +1429,20 @@ proc getComputedStyle0*(ctx: JSContext; window: Window; element: Element;
       pseudo = parseEnumNoCase[PseudoElement](s.toOpenArray(i, s.high))
         .get(peNone)
       if pseudo == peNone or pseudo notin {peBefore, peAfter} and i == 1:
-        return ok(newCSSStyleDeclaration(Element(nil), str("")))
+        return ctx.toJSNew(newCSSStyleDeclaration(Element(nil), str("")))
   if not element.asNode.isConnected():
-    return ok(newCSSStyleDeclaration(Element(nil), str("")))
+    return ctx.toJSNew(newCSSStyleDeclaration(Element(nil), str("")))
   if window.settings.scripting == smApp:
     element.ensureStyle()
     let decl = newCSSStyleDeclaration(element,
       element.getComputedStyle(pseudo).toStr(), computed = true,
       readonly = true)
-    return ok(decl)
+    return ctx.toJSNew(decl)
   # In lite mode, we just parse the "style" attribute and hope for
   # the best.
-  ok(newCSSStyleDeclaration(element, element.attr(satStyle), computed = true,
-    readonly = true))
+  let decl = newCSSStyleDeclaration(element, element.attr(satStyle),
+    computed = true, readonly = true)
+  ctx.toJSNew(decl)
 
 # CustomElementRegistry
 iterator defs(this: CustomElementRegistry): CustomElementDef =
@@ -3708,6 +3563,10 @@ proc baseURL*(document: Document): URL =
 proc parseURL0*(document: Document; s: Str): URL =
   return parseURL0(s, document.baseURL, document.charset)
 
+proc parseURL0Document(document: EventTarget; s: Str): URL {.
+    exportc: "cha_$1".} =
+  (document as Document).parseURL0(s)
+
 proc invalidateCollections*(document: Document) =
   for collection in document.liveCollections:
     if collection != nil and cast[CollectionLike](collection) of Collection:
@@ -3819,8 +3678,8 @@ proc reflectEvent(document: Document; target: EventTarget;
 
 proc applyUASheet*(document: Document) =
   const ua = str(staticRead"res/ua.css")
-  let sheet = parseStylesheet(ua, str(""), URL(nil),
-    addr document.window.settings, coUserAgent, CAtomNull)
+  let sheet = parseStylesheet(ua, str(""), URL(nil), document.window.settings,
+    coUserAgent, CAtomNull)
   document.uaSheetsHead = sheet
   if document.documentElement != nil:
     document.documentElement.invalidate()
@@ -3830,7 +3689,7 @@ proc applyQuirksSheet*(document: Document) =
     return
   const quirks = str(staticRead"res/quirk.css")
   let sheet = parseStylesheet(quirks, str(""), URL(nil),
-    addr document.window.settings, coUserAgent, CAtomNull)
+    document.window.settings, coUserAgent, CAtomNull)
   document.uaSheetsHead.next = sheet
   if document.documentElement != nil:
     document.documentElement.invalidate()
@@ -3838,8 +3697,8 @@ proc applyQuirksSheet*(document: Document) =
 proc applyUserSheets*(document: Document; user: openArray[Str]) =
   var tail: CSSStylesheet
   for s in user:
-    let sheet = parseStylesheet(s, str(""), URL(nil),
-      addr document.window.settings, coUser, CAtomNull)
+    let sheet = parseStylesheet(s, str(""), URL(nil), document.window.settings,
+      coUser, CAtomNull)
     if tail != nil:
       tail.next = sheet
     else:
@@ -7206,65 +7065,55 @@ jsClassDef(HTMLBaseElement):
     return str("")
 
 # <canvas>
-type ToBlobEnv* {.final.} = ref object of BlobOpaque
-  ctx: JSContext
+type ToBlobEnv {.final.} = ref object of BlobOpaque
+  ctx: JSContextTraced
   callback: JSCallback
   isPNG: bool
   this: HTMLCanvasElement
   url: URL
 
-proc mark*(rt: JSRuntime; env: ToBlobEnv; markFunc: JS_MarkFunc) =
-  JS_MarkValue(rt, env.callback, markFunc)
-  rt.markObj(env.this, markFunc)
-  rt.markObj(env.url, markFunc)
-
 proc onFinishToBlob(response: Response; success: bool) =
   let env = ToBlobEnv(response.opaque)
-  let ctx = env.ctx
+  let ctx = move(env.ctx)
   let callback = move(env.callback)
   let this = env.this
   if not success:
-    JS_FreeContext(ctx)
     return
   let blob = response.onFinishBlob()
-  let jsBlob = trace(ctx.toJSNew(blob))
+  let jsBlob = trace(ctx.p.toJSNew(blob))
   if JS_IsException(jsBlob.vc):
-    JS_FreeContext(ctx)
     return
   let window = this.asNode.document.window
   #TODO invoke (with all the ceremony that entails)
-  let res = trace(ctx.call(callback, JS_UNDEFINED.vc, jsBlob.vc))
-  let rt = JS_GetRuntime(ctx)
+  let res = trace(ctx.p.call(callback, JS_UNDEFINED.vc, jsBlob.vc))
+  let rt = JS_GetRuntime(ctx.p)
   let inScript = rt.getOpaque().inScript
   if JS_IsException(res.vc):
     window.console.error(str("Exception in canvas toBlob:"),
-      ctx.getExceptionMsg())
+      ctx.p.getExceptionMsg())
   rt.cleanUpCallback(inScript)
-  JS_FreeContext(ctx)
 
 proc toBlob1(opaque: RootRef; response: Response) =
   let env = ToBlobEnv(opaque)
-  let ctx = env.ctx
   let this = env.this
   if response == nil:
+    let ctx = move(env.ctx)
     let callback = move(env.callback)
     if not env.isPNG:
       # Redo as PNG.  (Yes, this is spec-mandated.)
-      ctx.toBlob(this, callback, str("image/png"))
+      ctx.p.toBlob(this, callback, str("image/png"))
     else: # the png encoder doesn't work...
       let window = this.asNode.document.window
       window.console.error("missing/broken PNG encoder")
-    JS_FreeContext(ctx)
   else:
     response.onFinish = onFinishToBlob
-    let window = env.ctx.getGlobal()
+    let window = env.ctx.p.getGlobal()
     window.loader.blob(response, env)
 
 proc toBlob0(opaque: RootRef; response: Response) =
   let env = ToBlobEnv(opaque)
-  let ctx = env.ctx
   if response == nil:
-    JS_FreeContext(ctx)
+    env.ctx = JSContextTraced(nil)
     return
   let this = env.this
   let headers = newHeaders(hgRequest, @{
@@ -7329,7 +7178,7 @@ jsClassDef(HTMLCanvasElement):
       internal = true
     )
     let env = ToBlobEnv(
-      ctx: JS_DupContext(ctx),
+      ctx: ctx.dup(),
       callback: callback,
       isPNG: contentType == "image/png",
       this: this,
@@ -7580,8 +7429,7 @@ proc updateSheet*(this: HTMLStyleElement) =
   let window = document.window
   if window != nil:
     window.parseStylesheet(this.asSheetElement, this.asNode.textContent.asStr,
-      document.baseURL, DefaultCharset, CAtomNull, updateSheetFinish,
-      nil, 0)
+      document.baseURL, DefaultCharset, CAtomNull, updateSheetFinish, nil, 0)
 
 jsClassPublicDef(HTMLStyleElement):
   jsextends SheetElementDef
@@ -7630,7 +7478,7 @@ proc fetchClassicScript(element: HTMLScriptElement; url: URL;
     return Response(nil)
   let window = element.asNode.document.window
   let request = createPotentialCORSRequest(url, rdScript, cors)
-  request.client = window.settings
+  request.client = window.asRootRef
   return window.loader.doRequest(request)
 
 #TODO settings object
@@ -7684,7 +7532,7 @@ proc fetchDescendantsAndLink(element: HTMLScriptElement; script: Script;
     rt.cleanUpScript(inScript)
 
 type
-  FetchModuleEnv* {.final.} = ref object of BlobOpaque
+  FetchModuleEnv {.final.} = ref object of BlobOpaque
     window: Window
     element: HTMLScriptElement
     settings: EnvironmentSettings
@@ -7693,11 +7541,6 @@ type
     referrerPolicy: Opt[ReferrerPolicy]
     onComplete: OnCompleteProc
     options: ScriptOptions
-
-proc mark*(rt: JSRuntime; env: FetchModuleEnv; markFunc: JS_MarkFunc) =
-  rt.markObj(env.url, markFunc)
-  rt.markObj(env.window, markFunc)
-  rt.markObj(env.element, markFunc)
 
 proc onFinishFetchModule(response: Response; success: bool) =
   let env = FetchModuleEnv(response.opaque)

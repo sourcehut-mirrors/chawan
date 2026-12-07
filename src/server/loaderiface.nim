@@ -12,6 +12,7 @@ import config/cookie
 import config/mimetypes
 import encoding/charset
 import encoding/decoder
+import io/console
 import io/dynstream
 import io/packetreader
 import io/packetwriter
@@ -112,6 +113,9 @@ type
 
   ResponseRead* = proc(response: Response) {.nimcall, raises: [].}
 
+  ResponseMark* = proc(rt: JSRuntime; opaque: RootRef; markFunc: JS_MarkFunc)
+    {.nimcall, raises: [].}
+
   Response* = JSRef[ResponseObj]
 
   ResponseObj* = object
@@ -125,6 +129,7 @@ type
     onFinish*: ResponseFinish
     outputId*: int
     opaque*: RootRef
+    markOpaque*: ResponseMark
 
   OngoingData* {.final.} = ref object of LoaderData
     response*: Response
@@ -137,7 +142,7 @@ type
     buf: Growbuf
 
   JSBlobOpaque {.final.} = ref object of BlobOpaque
-    ctx: JSContext #TODO dup?
+    ctx: JSContextTraced
     resolve: JSCallback
     reject: JSCallback
 
@@ -150,7 +155,6 @@ proc getClassID(t: typedesc[Response]): JSClassID
 
 # Forward declaration hack
 proc getLoader(ctx: JSContext): FileLoader {.importc: "cha_$1".}
-proc consoleError(ctx: JSContext; ss: varargs[Str]) {.importc: "cha_$1".}
 
 # Response
 template isErr*(x: TextResult): bool =
@@ -271,30 +275,32 @@ proc blob*(loader: FileLoader; response: Response; opaque: BlobOpaque) =
   loader.resume(response)
 
 proc jsFinish0(opaque: JSBlobOpaque; val: JSValue) =
-  let ctx = opaque.ctx
+  let ctx = move(opaque.ctx)
   let resolve = move(opaque.resolve)
   let reject = move(opaque.reject)
-  opaque.ctx = nil
   if not JS_IsException(val.vc):
     #TODO invoke?
-    let res = trace(ctx.call(resolve, JS_UNDEFINED.vc, val.vc))
-    JS_FreeValue(ctx, val)
+    let res = trace(ctx.p.call(resolve, JS_UNDEFINED.vc, val.vc))
+    JS_FreeValue(ctx.p, val)
     if JS_IsException(res):
-      ctx.consoleError(ctx.getExceptionMsg())
+      ctx.p.logException()
   else:
-    discard ctx.enqueueRejection(reject)
-  JS_GetRuntime(ctx).runMicrotasks()
-  JS_FreeContext(ctx)
+    discard ctx.p.enqueueRejection(reject)
+  JS_GetRuntime(ctx.p).runMicrotasks()
 
 proc jsBlobFinish(response: Response; success: bool) =
   let opaque = JSBlobOpaque(response.opaque)
-  let ctx = opaque.ctx
   let val = if success:
     let blob = response.onFinishBlob()
-    ctx.toJSNew(blob)
+    opaque.ctx.p.toJSNew(blob)
   else:
-    JS_ThrowTypeError(ctx, "error reading response body")
+    JS_ThrowTypeError(opaque.ctx.p, "error reading response body")
   jsFinish0(opaque, val)
+
+proc markJSBlob(rt: JSRuntime; opaque: RootRef; markFunc: JS_MarkFunc) =
+  let opaque {.cursor.} = JSBlobOpaque(opaque)
+  JS_MarkValue(rt, opaque.resolve, markFunc)
+  JS_MarkValue(rt, opaque.reject, markFunc)
 
 proc blob0(ctx: JSContext; response: Response; finish: ResponseFinish):
     JSValue =
@@ -302,10 +308,11 @@ proc blob0(ctx: JSContext; response: Response; finish: ResponseFinish):
   var reject: JSCallback
   let res = ?ctx.newPromiseCapability(resolve, reject)
   let opaque = JSBlobOpaque(
-    ctx: JS_DupContext(ctx),
+    ctx: ctx.dup(),
     resolve: move(resolve),
     reject: move(reject)
   )
+  response.markOpaque = markJSBlob
   response.onFinish = finish
   let loader = ctx.getLoader()
   loader.blob(response, opaque)
@@ -313,34 +320,31 @@ proc blob0(ctx: JSContext; response: Response; finish: ResponseFinish):
 
 proc onFinishText(response: Response; success: bool) =
   let opaque = JSBlobOpaque(response.opaque)
-  let ctx = opaque.ctx
   let val = if success:
     let arr = response.onFinishGrowbuf()
-    ctx.toJS(arr.toStr().toValidUTF8())
+    opaque.ctx.p.toJS(arr.toStr().toValidUTF8())
   else:
-    JS_ThrowTypeError(ctx, "error reading response body")
+    JS_ThrowTypeError(opaque.ctx.p, "error reading response body")
   jsFinish0(opaque, val)
 
 proc onFinishJSON(response: Response; success: bool) =
   let opaque = JSBlobOpaque(response.opaque)
-  let ctx = opaque.ctx
   let val = if success:
     let arr = response.onFinishGrowbuf()
     let s = arr.toStr().toValidUTF8()
-    JS_ParseJSON(ctx, s.toCStringConst, csize_t(s.len),
+    JS_ParseJSON(opaque.ctx.p, s.toCStringConst, csize_t(s.len),
       "<input>".toCStringConst)
   else:
-    JS_ThrowTypeError(ctx, "error reading response body")
+    JS_ThrowTypeError(opaque.ctx.p, "error reading response body")
   jsFinish0(opaque, val)
 
 proc onFinishArrayBuffer(response: Response; success: bool) =
   let opaque = JSBlobOpaque(response.opaque)
-  let ctx = opaque.ctx
   let val = if success:
     let buf = response.onFinishGrowbuf()
-    ctx.newArrayBuffer(buf.toOpenArray())
+    opaque.ctx.p.newArrayBuffer(buf.toOpenArray())
   else:
-    JS_ThrowTypeError(ctx, "error reading response body")
+    JS_ThrowTypeError(opaque.ctx.p, "error reading response body")
   jsFinish0(opaque, val)
 
 jsClassDef(Response):
@@ -349,10 +353,8 @@ jsClassDef(Response):
   jsget Response, headers
 
   proc mark(rt: JSRuntime; this: Response; fun: JS_MarkFunc) {.jsmark.} =
-    if this.opaque of JSBlobOpaque:
-      let opaque = JSBlobOpaque(this.opaque)
-      JS_MarkValue(rt, opaque.resolve, fun)
-      JS_MarkValue(rt, opaque.reject, fun)
+    if this.markOpaque != nil:
+      this[].markOpaque(rt, this.opaque, fun)
 
   proc newResponse*(ctx: JSContext; body = JS_UNDEFINED.vc;
       init = JS_UNDEFINED.vc): Opt[Response] {.jsctor.} =
@@ -499,7 +501,11 @@ proc unset*(loader: FileLoader; fd: cint) =
   let data = loader.map[fd]
   if data != nil and data of LoaderData:
     dec loader.mapFds
-  loader.map[fd] = nil
+  let old = move(loader.map[fd])
+  if old of OngoingData:
+    OngoingData(old).response.opaque = nil
+  elif old of ConnectData:
+    ConnectData(old).opaque = nil
 
 proc unset*(loader: FileLoader; data: MapData) =
   let fd = data.stream.fd

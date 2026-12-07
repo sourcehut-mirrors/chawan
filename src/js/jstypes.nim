@@ -346,6 +346,27 @@ proc toJSValue*(t: sink JSValueTraced): JSValue =
   wasMoved(t)
   return val
 
+# JSContext
+type JSContextTraced* = distinct JSContext
+
+proc `=destroy`*(ctx: var JSContextTraced) =
+  let p = cast[ptr JSContext](addr ctx)[]
+  if p != nil:
+    JS_FreeContext(p)
+
+proc `=copy`*(dest: var JSContextTraced; src: JSContextTraced) {.error.} =
+  discard
+
+proc `=sink`*(dest: var JSContextTraced; src: JSContextTraced) =
+  `=destroy`(dest)
+  cast[ptr JSContext](addr dest)[] = cast[ptr JSContext](unsafeAddr src)[]
+
+proc dup*(ctx: JSContext): JSContextTraced =
+  JSContextTraced(JS_DupContext(ctx))
+
+template p*(ctx: JSContextTraced): JSContext =
+  dotGet(JSContext, ctx)
+
 # Either JS bool or undefined.
 type OptionalBool* = enum
   obNone, obFalse, obTrue
