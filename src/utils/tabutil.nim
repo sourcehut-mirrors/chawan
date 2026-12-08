@@ -52,14 +52,18 @@ iterator tabPopAll*[K, V](tab: var seq[V]; item: K; keyh: Hash): V {.inline.} =
       break # not found
     if tabKeyEq(it, item):
       yield move(it)
-      j = i
+      if j < 0:
+        j = i
     elif j >= 0:
-      let k = tabHashFast(it) and (tab.len - 1)
+      let mask = (tab.len - 1)
+      let k = tabHashFast(it) and mask
       if i == k: # already at home
         break
+      if ((i - j) and mask) > ((i - k) and mask):
+        j = k # home is closer to i than the last empty slot
       # backwards shift
       tab[j] = move(it)
-      j = i
+      j = (j + 1) and mask
 
 template tabDelImpl*[K, V](tab: var seq[V]; load: var int; item: K;
     keyh: Hash) =
@@ -190,8 +194,8 @@ type
     n*: int
 
   IntMap* = object
-    tab: seq[IntMapItem]
-    load: int
+    tab*: seq[IntMapItem]
+    load*: int
 
 proc tabIsEmpty(item: IntMapItem): bool =
   item == nil
@@ -240,6 +244,7 @@ proc getOrDefault*(map: IntMap; n: int): IntMapItem =
 proc pop*(map: var IntMap; n: int): IntMapItem =
   var res: IntMapItem = nil
   for it in map.tab.tabPopAll(n, hash(n)):
+    dec map.load
     res = it
   move(res)
 

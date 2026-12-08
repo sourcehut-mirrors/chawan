@@ -411,7 +411,7 @@ test/nim/%: test/nim/%.nim
 test/nim/tjsref test/nim/tjsbind test/nim/tcatom test/nim/tcookie:
 	$(NIMC) -d:chaCowWithJS $(test_flags) --nimcache:"$(OBJDIR)/test_$(notdir $@)" -o:$@ $<
 
-test_names = tcatom tjsref tjsbind tlibregexp tchahash tchaos tcookie tlcgi tcowstr
+test_names = tcatom tjsref tjsbind tlibregexp tchahash tchaos tcookie tlcgi tcowstr ttabutil
 test_bin += $(foreach name,$(test_names),test/nim/$(name))
 
 test/nim/tcatom: test/nim/tcatom.nim src/html/catom.nim
@@ -428,6 +428,7 @@ test/nim/tcookie: test/nim/tcookie.nim src/config/cookie.nim $(chafile) \
 	$(chaos) $(dynstream)
 test/nim/tlcgi: $(lcgi)
 test/nim/tcowstr: $(cowstr) src/js/dtoa.nim src/js/jstypes.nim src/js/quickjs.nim
+test/nim/ttabutil: $(cowstr) src/utils/chahash.nim src/utils/tabutil.nim
 
 .PHONY: test_nim
 test_nim: $(test_bin)
