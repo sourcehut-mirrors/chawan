@@ -192,7 +192,8 @@ so don't use it unless you know what you're doing.
 ### `.cursor`
 
 `.cursor` applied to object members is broken for custom types on Nim
-2.0.0.  For storing weak references, use `ptr` instead.
+2.0.0.  For storing weak references, use `JSWeakRef` instead (or `ptr` if
+you must, but that's rarely needed).
 
 For local variables, `.cursor` is fine, but it's nevertheless unsafe, so
 try to avoid it if possible.
