@@ -3151,12 +3151,12 @@ proc removeElementId(this: RootNode; element: Element) =
     element.id.hash())
 
 proc tabKeyEq(item: SlotMapItem; node: Node): bool =
-  # note: we depend on a weak ref pointer implementation detail here
-  item.node == node
+  # note: we depend on fastEq returning false for dead weak refs here
+  item.node.fastEq(node)
 
 proc tabIsEmpty(item: SlotMapItem): bool =
   # ditto
-  item.node.p == nil
+  item.node.fastEq(nil)
 
 proc tabHashFast(item: SlotMapItem): int =
   item.hcache
@@ -3173,7 +3173,7 @@ proc setSlot0(this: RootNode; item: SlotMapItem): bool =
   while true:
     for i, it in this.slotMap.mtabPairs(home):
       if it.node[] == nil:
-        if it.node.p != nil:
+        if not it.node.fastEq(nil):
           # weak reference stuck in the table; clear & then redo
           # (this is horrible, but doing it in the finalizer is harder &
           # slower.)
@@ -5563,7 +5563,7 @@ proc newElement*(document: Document; ctx: JSContext; localName: CAtom;
 proc findRenderBlocking(document: Document; element: Element): int =
   var i = 0
   while i < document.renderBlockingElements.len:
-    if document.renderBlockingElements[i] == element:
+    if document.renderBlockingElements[i].fastEq(element):
       return i
     inc i
   -1
@@ -8007,7 +8007,7 @@ jsClassDef(HTMLSlotElement):
       if oldSlot != nil:
         var i = 0
         while i < oldSlot.manual.len:
-          if oldSlot.manual[i] == node:
+          if oldSlot.manual[i].fastEq(node):
             break
           inc i
         if i < oldSlot.manual.len:

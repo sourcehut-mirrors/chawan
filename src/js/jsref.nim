@@ -50,7 +50,7 @@ proc `=sink`*[T](dest: var JSRef[T]; r: JSRef[T]) {.
 
 type
   JSWeakRef*[T] = object
-    p*: ptr T
+    p: ptr T
 
 proc `=destroy`*[T](r: var JSWeakRef[T]) =
   if r.p != nil:
@@ -173,18 +173,21 @@ template toWeak*[T](r: JSRef[T]): JSWeakRef[T] =
     p: cast[ptr T](JS_AddForeignWeakRef(globalRuntime, dotGet(ptr T, r)))
   )
 
-# Assumes either weak is alive, or the ref is not nil.
-# This is not 100% correct, but the "JSRef(nil) == dead weak ref" identity
-# is more of an accident than something to be relied on.
-#TODO maybe rename to fastEq or something
-template `==`*[T](t1: JSRef[T]; t2: JSWeakRef[T]): bool =
+# `fastEq' tests for pointer identity, so that e.g. r.fastEq(nil)
+# returns false even if the weak ref itself is a zombie (unlike
+# `r[] == nil' which would return true in this case).
+# Prefer a[] == b[] unless you are 100% sure that neither a nor b is nil.
+template fastEq*[T](t1: JSRef[T]; t2: JSWeakRef[T]): bool =
   dotGet(ptr T, t1) == t2.p
 
-template `==`*[T](t1: JSWeakRef[T]; t2: JSRef[T]): bool =
+template fastEq*[T](t1: JSWeakRef[T]; t2: JSRef[T]): bool =
   t1.p == dotGet(ptr T, t2)
 
-template `==`*[T](t1, t2: JSWeakRef[T]): bool =
+template fastEq*[T](t1, t2: JSWeakRef[T]): bool =
   t1.p == t2.p
+
+template fastEq*[T](t1: JSWeakRef[T]; t2: typeof(nil)): bool =
+  t1.p == t2
 
 template unsafeGetPtr*[T](t: JSWeakRef[T]): ptr T =
   t.p

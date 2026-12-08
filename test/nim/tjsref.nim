@@ -72,8 +72,8 @@ proc testWeak() =
       obj.b = obj2.toWeak()
       obj2.b = obj.toWeak()
       obj3.b = obj2.toWeak()
-      check obj.b == obj2
-      check obj2.b == obj
+      check obj.b[] == obj2
+      check obj2.b.fastEq(obj)
     # GC doesn't run yet (implementation detail but reliable, decref
     # running GC would have curious consequences)
     check obj3.b[] != nil
