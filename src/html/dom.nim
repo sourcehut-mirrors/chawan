@@ -3177,6 +3177,7 @@ proc setSlot0(this: RootNode; item: SlotMapItem): bool =
           # weak reference stuck in the table; clear & then redo
           # (this is horrible, but doing it in the finalizer is harder &
           # slower.)
+          deadNode = it.node.unsafeGetPtr()
           break
         it = item
         break

@@ -186,4 +186,7 @@ template `==`*[T](t1: JSWeakRef[T]; t2: JSRef[T]): bool =
 template `==`*[T](t1, t2: JSWeakRef[T]): bool =
   t1.p == t2.p
 
+template unsafeGetPtr*[T](t: JSWeakRef[T]): ptr T =
+  t.p
+
 {.pop.}
