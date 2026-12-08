@@ -2149,8 +2149,14 @@ proc cloneNodeImpl(ctx: JSContext; node: Node; document: Document; deep: bool;
   if deep:
     let node = node as ParentNode
     if node != nil:
+      if (let node = node as HTMLTemplateElement; node != nil):
+        let copy = copy as HTMLTemplateElement
+        for child in node.content.asParentNode.childList:
+          discard ?ctx.cloneNodeImpl(child, document, deep,
+            copy.content.asParentNode, fallbackRegistry)
+      let copy = copy as ParentNode
       for child in node.childList:
-        discard ?ctx.cloneNodeImpl(child, document, deep, copy as ParentNode,
+        discard ?ctx.cloneNodeImpl(child, document, deep, copy,
           fallbackRegistry)
   if (let element = node as Element; element != nil):
     let shadow = element.shadowRoot
@@ -3750,7 +3756,7 @@ jsClassPublicDef(Document):
       {.jsfget: "implementation".} =
     if document.implementation == nil:
       document.implementation = ?ctx.newDOMImplementation(document)
-    return JS_DupValue(ctx, document.implementation.value)
+    return document.implementation.toJSValue()
 
   proc firstElementChild(this: Document): Element {.jsfget,
       jsfget: "documentElement".} =
