@@ -1,3 +1,20 @@
+0.5.5 (2026-12-21)
+
+* give URL higher priority than title in status bar
+* fix broken SharedArrayBuffer handling in QuickJS
+* fix leak in Window#postMessage
+* fix x-uri browsecap field not being applied to primary URL with x-resource
+* fix Node#cloneNode not cloning template contents
+* fix some hash table bugs
+* fix buffer.styling=false not being applied to style tags
+* fix failure to load identical inline SVGs in some cases
+* fix PageUp/PageDown not consuming terminal tilde
+* fix memory leak in DOMTokenList
+* fix memory leak in hyperlink element setter
+* fix memory leak when a floating element is removed from the document
+* fix crash on binding ESC to a line editor action
+* fix layout bug that made us redraw Sixel images even if it's not needed
+
 0.5.4 (2026.12.02)
 
 * fix broken overflow check in punycode parsing
