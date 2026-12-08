@@ -83,7 +83,7 @@ proc tabSwap*(ourHome: var int; theirHash: Hash; i, mask: int): bool =
 # StrMap
 type
   StrMapItem* = ref object of RootObj
-    hcache*: Hash
+    hcache: Hash
     s*: Str
 
   StrMap* = object
@@ -190,12 +190,12 @@ proc clear*(map: var StrMap) =
 # IntMap
 type
   IntMapItem* = ref object of RootObj
-    hcache*: Hash
+    hcache: Hash
     n*: int
 
   IntMap* = object
-    tab*: seq[IntMapItem]
-    load*: int
+    tab: seq[IntMapItem]
+    load: int
 
 proc tabIsEmpty(item: IntMapItem): bool =
   item == nil
