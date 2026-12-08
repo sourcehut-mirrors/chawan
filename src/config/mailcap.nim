@@ -662,7 +662,7 @@ proc findResourceMut*(mailcap: Mailcap; typeBuf: var Str; outUrl: var URL;
         elif mfNetpath in entry.flags and not url.isNetPath():
           netPathSeen = true
         continue
-      if resourceOnly and mfUri in entry.flags:
+      if mfUri in entry.flags and mfResource in entry.flags:
         var canpipe: bool
         let cmd = unquoteCommand(entry.cmd, typeBuf, url.pathname, url,
           canpipe, shellQuote = false, uriparams = true)
