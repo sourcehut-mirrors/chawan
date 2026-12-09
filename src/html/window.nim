@@ -105,7 +105,7 @@ type
   Window* = JSRef[WindowObj]
 
   WindowObj* = object of EventTargetObj
-    bc*: RootRef # backref to BufferContext
+    bc* {.cursor.}: RootRef # backref to BufferContext
     console*: Console
     event: Event
     settings*: EnvironmentSettings

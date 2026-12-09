@@ -1778,7 +1778,6 @@ proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
     bc.document.applyUASheet()
     bc.document.applyUserSheets(bc.config.userStyle)
     bc.runBuffer()
-    bc.window.bc = nil # break cycle
   # break up cycles
   deinitCAtomFactory()
   history.clear()
