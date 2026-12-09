@@ -1187,6 +1187,7 @@ proc applySiteconf(pager: Pager; ctx: JSContext; url: URL;
         case e.opt
         of coShareCookieJar: cookieJarId = e.str
         of coUserStyle: result.userStyle.add(e.str)
+        of coAuthorStyleTitle: result.authorStyleTitle = e.str
         of coFilterCmd: filterCmd = e.str
         else: chaAssert false
       of cocCharsetSeq:

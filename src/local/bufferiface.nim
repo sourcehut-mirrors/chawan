@@ -53,6 +53,7 @@ type
     bcGetLines = "getLines"
     bcGetLinks = "getLinks"
     bcGetSelectionText = "getSelectionText"
+    bcGetStyleSets = "getStyleSets"
     bcGetTitle = "getTitle"
     bcGotoAnchor = "gotoAnchor"
     bcHideHints = "hideHints"
@@ -62,6 +63,7 @@ type
     bcReadCanceled = "readCanceled"
     bcReadSuccess = "readSuccess"
     bcSelect = "select"
+    bcSetStyleSet = "setStyleSet"
     bcShowHints = "showHints"
     bcSubmitForm = "submitForm"
     bcToggleImages = "toggleImages"
@@ -210,6 +212,7 @@ type
     userAgent*: Str
     referrer*: Str
     userStyle*: seq[Str]
+    authorStyleTitle*: Str
 
   BufferInitFlag* = enum
     bifSave
@@ -513,6 +516,9 @@ jsClassPublicDef(BufferInit):
   proc setBufferInitFlag(init: BufferInit; flag: BufferInitFlag; b: bool) {.
       jsmfset("save", bifSave).} =
     init.flags.toggleIf(flag, b)
+
+  proc styling(init: BufferInit): bool {.jsfget.} =
+    init.config.styling
 
   proc scripting(init: BufferInit): ScriptingMode {.jsfget.} =
     init.config.scripting
@@ -1482,6 +1488,12 @@ jsClassPublicDef(BufferInterface):
       w.swrite(t)
     return addPromise[Str](ctx, iface)
 
+  proc getStyleSets(ctx: JSContext; iface: BufferInterface): JSValue
+      {.jsfunc.} =
+    ctx.withPacketWriter iface, bcGetStyleSets, w:
+      discard
+    return addPromise[seq[Str]](ctx, iface)
+
   proc getTitle(ctx: JSContext; iface: BufferInterface): JSValue {.jsfunc.} =
     ctx.withPacketWriter iface, bcGetTitle, w:
       discard
@@ -1515,6 +1527,14 @@ jsClassPublicDef(BufferInterface):
     ctx.withPacketWriter iface, bcSelect, w:
       w.swrite(selected)
     return addPromise[ClickResult](ctx, iface)
+
+  proc setStyleSet(ctx: JSContext; iface: BufferInterface; styling: bool;
+      title: Str): JSValue {.jsfunc.} =
+    iface.init.config.styling = styling
+    ctx.withPacketWriter iface, bcSetStyleSet, w:
+      w.swrite(styling)
+      w.swrite(title)
+    return addEmptyPromise(ctx, iface)
 
   proc showHints(ctx: JSContext; iface: BufferInterface; sx, sy, ex, ey: int):
       JSValue {.jsfunc.} =

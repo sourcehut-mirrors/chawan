@@ -965,6 +965,15 @@ user-style = buffer.user-style
 
   Refer to `buffer.user-style` for details.
 
+author-style-title = ""
+: **string**
+
+: The selected author style's title.
+
+  Some pages provide alternate stylesheets to choose from; you can
+  inspect the available titles by opening the style menu using the `s c`
+  combination.
+
 ask-download-dir = external.ask-download-dir
 : **string**
 
@@ -1332,8 +1341,14 @@ toggleMenu
 : Toggle the menu.
 
 openBufferMenu
+: **s b**
 
 : Open the buffer selection menu.
+
+openStyleMenu
+: **s c**
+
+: Open the page style selection menu.
 
 viewImage
 : **I**
@@ -1453,6 +1468,10 @@ toggleScripting
 : **M-j**
 
 : Reload the current buffer with scripting enabled/disabled.
+
+toggleStyling
+
+: Toggle styling in the current buffer.
 
 toggleCookie
 : **M-k**

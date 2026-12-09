@@ -371,7 +371,8 @@ type
     renderBlockingElements: seq[JSWeakRef[ElementObj]]
     uaSheetsHead: CSSStylesheet
     userSheetsHead: CSSStylesheet
-    sheetTitle: Str
+    defaultSheetTitle: Str
+    sheetTitle*: Str
     parser*: RootRef
     liveCollections: seq[ptr CollectionLikeObj]
     liveCollectionsLoad: int
@@ -648,6 +649,7 @@ proc rootNode*(node: Node): Node
 proc serializeFragment(res: var Growbuf; node: Node; writeShadow: bool)
 proc serializeFragmentInner*(res: var Growbuf; child: Node; parentType: TagType;
   writeShadow: bool)
+proc document*(node: Node): Document
 
 proc getChildList*(node: ParentNode): seq[Node]
 proc insert*(parent: ParentNode; ctx: JSContext; node, before: Node;
@@ -730,6 +732,7 @@ proc tagType*(element: HTMLElement): TagType
 proc insertSheet(this: SheetElement)
 proc removeSheet(this: SheetElement; oldRootNode: RootNode)
 proc updateSheet(this: SheetElement; head, tail: CSSStylesheet)
+proc updateDisabled(this: SheetElement)
 proc toBlob(ctx: JSContext; this: HTMLCanvasElement; callback: JSCallback;
   contentType = str("image/png"); qualityVal = JS_UNDEFINED.vc)
 proc getImageRect(this: HTMLImageElement): tuple[w, h: float64]
@@ -763,7 +766,6 @@ proc getClassID(t: typedesc[DocumentFragment]): JSClassID
 proc getClassID(t: typedesc[DocumentType]): JSClassID
 proc getClassID(t: typedesc[HTMLAllCollection]): JSClassID
 proc getClassID(t: typedesc[HTMLHeadElement]): JSClassID
-proc getClassID(t: typedesc[HTMLLinkElement]): JSClassID
 proc getClassID(t: typedesc[HTMLSlotElement]): JSClassID
 proc getClassID(t: typedesc[HTMLTableRowElement]): JSClassID
 proc getClassID(t: typedesc[HTMLTableSectionElement]): JSClassID
@@ -779,6 +781,7 @@ proc getClassID*(t: typedesc[HTMLCanvasElement]): JSClassID
 proc getClassID*(t: typedesc[HTMLCollection]): JSClassID
 proc getClassID*(t: typedesc[HTMLElement]): JSClassID
 proc getClassID*(t: typedesc[HTMLImageElement]): JSClassID
+proc getClassID*(t: typedesc[HTMLLinkElement]): JSClassID
 proc getClassID*(t: typedesc[HTMLScriptElement]): JSClassID
 proc getClassID*(t: typedesc[HTMLStyleElement]): JSClassID
 proc getClassID*(t: typedesc[HTMLTemplateElement]): JSClassID
@@ -963,7 +966,7 @@ iterator descendantsIncl(node: ParentNode): Node {.inline.} =
     yield it
     it = it.nextDescendant(node.asNode)
 
-iterator descendantsShadowIncl(node: Node): Node {.inline.} =
+iterator descendantsShadowIncl*(node: Node): Node {.inline.} =
   var it = node
   while it != nil:
     yield it
@@ -1229,16 +1232,17 @@ proc loadLinkFinish(window: Window; this: SheetElement;
       sheet.media = media
   window.sheetLoaded()
 
-proc loadLink(window: Window; link: HTMLLinkElement) =
-  if not window.settings.styling or
+proc loadLink*(window: Window; link: HTMLLinkElement) =
+  if link.fetchStarted or not window.settings.styling or
       not link.relList.containsIgnoreCase(satStylesheet) or
-      link.fetchStarted or link.isDisabled():
+      not link.enabled.get(true):
+    link.asSheetElement.updateDisabled()
     return
   link.fetchStarted = true
   let href = link.asElement.attr(satHref)
   if href == "":
     return
-  let url = window.document.parseURL0(href)
+  let url = link.asNode.document.parseURL0(href)
   if url != nil:
     inc window.remoteSheetNum
     window.loadSheet(link.asSheetElement, url, loadLinkFinish)
@@ -3810,12 +3814,11 @@ proc getRuleMap*(document: Document; root: RootNode; window: Window):
     while sheet != nil:
       map.add(sheet)
       sheet = sheet.next
-    if window.settings.styling:
-      sheet = root.authorSheetsHead
-      while sheet != nil:
-        if not sheet.disabled and sheet.applies:
-          map.add(sheet)
-        sheet = sheet.next
+    sheet = root.authorSheetsHead
+    while sheet != nil:
+      if not sheet.disabled and sheet.applies:
+        map.add(sheet)
+      sheet = sheet.next
     root.ruleMap = map
   root.ruleMap
 
@@ -3848,6 +3851,36 @@ proc findFirst*(document: Document; tagType: TagType): HTMLElement =
   for element in document.asParentNode.elementDescendants(tagType):
     return element as HTMLElement
   HTMLElement(nil)
+
+proc getStyleSets*(document: Document): seq[Str] =
+  var map = StrMap()
+  var titles: seq[Str] = @[]
+  var sheet = document.authorSheetsHead
+  while sheet != nil:
+    if sheet.title != "" and not map.hasKeyOrPut(StrMapItem(s: sheet.title)):
+      titles.add(sheet.title)
+    sheet = sheet.next
+  if titles.len == 0:
+    titles.add(str(""))
+  # current title
+  titles.add(document.sheetTitle)
+  titles.add(document.defaultSheetTitle)
+  titles
+
+proc setStyleSet*(document: Document; window: Window; s: Str) =
+  if document.sheetTitle != s:
+    document.sheetTitle = s
+    document.ruleMap = nil
+    let html = document.asParentNode.firstElementChild
+    if html != nil:
+      html.invalidate()
+
+proc updateSheetTitle(document: Document; element: Element) =
+  if document.defaultSheetTitle == "":
+    let title = element.attr(satTitle)
+    document.defaultSheetTitle = title
+    if document.sheetTitle == "":
+      document.sheetTitle = title
 
 jsClassPublicDef(Document):
   jsextends RootNodeDef
@@ -5359,7 +5392,7 @@ proc reflectLocalAttr(element: Element; ctx: JSContext; name: StaticAtom;
           if html != nil:
             html.invalidate()
     elif name == satTitle:
-      #TODO update disabled?
+      #TODO update disabled & default sheet title?
       for sheet in link.asSheetElement.sheets:
         sheet.title = value.asStr
     if connected and name in {satHref, satRel, satDisabled}:
@@ -5370,7 +5403,7 @@ proc reflectLocalAttr(element: Element; ctx: JSContext; name: StaticAtom;
   of ttStyle:
     if name == satTitle:
       let element = element as HTMLStyleElement
-      #TODO update disabled?
+      #TODO update disabled & default sheet title?
       for sheet in element.asSheetElement.sheets:
         sheet.title = value.asStr
   of ttA:
@@ -5621,11 +5654,11 @@ proc insertionSteps(element: Element; ctx: JSContext;
   of ttLink:
     let link = element as HTMLLinkElement
     let document = link.asNode.document
-    if link.asNode.isConnected() and document.sheetTitle == "" and
+    if link.asNode.isConnected() and document.defaultSheetTitle == "" and
         link.enabled.get(true) and
         link.relList.containsIgnoreCase(satStylesheet) and
         not link.relList.containsIgnoreCase(satAlternate):
-      document.sheetTitle = link.asElement.attr(satTitle)
+      document.updateSheetTitle(link.asElement)
     let window = document.window
     if window != nil:
       window.loadLink(link)
@@ -5638,9 +5671,7 @@ proc insertionSteps(element: Element; ctx: JSContext;
     let style = element as HTMLStyleElement
     if style.asNode.isConnected():
       let document = style.asNode.document
-      let title = style.asElement.attr(satTitle)
-      if document.sheetTitle == "":
-        document.sheetTitle = title
+      document.updateSheetTitle(style.asElement)
       style.updateSheet()
   of ttDetails:
     let u = element.findAttr(satOpen)
@@ -7465,8 +7496,16 @@ proc findNextSheet(this: SheetElement): CSSStylesheet =
   nil
 
 proc isDisabled(this: SheetElement): bool =
-  let link = this as HTMLLinkElement
-  link != nil and link.isDisabled()
+  let document = this.asNode.document
+  let window = document.window
+  if window == nil or not window.settings.styling:
+    return true
+  if (let link = this as HTMLLinkElement; link != nil):
+    return link.isDisabled()
+  else:
+    let style = this as HTMLStyleElement
+    let title = style.asElement.attr(satTitle)
+    return title != "" and title != document.sheetTitle
 
 proc insertSheet(this: SheetElement) =
   let root = this.asNode.rootNode as RootNode
@@ -7517,11 +7556,29 @@ proc updateSheet(this: SheetElement; head, tail: CSSStylesheet) =
   this.sheetTail = tail
   this.insertSheet()
 
+proc updateDisabled(this: SheetElement) =
+  let disabled = this.isDisabled()
+  if this.sheetHead != nil:
+    var invalid = false
+    for sheet in this.sheets:
+      if sheet.disabled != disabled:
+        sheet.disabled = disabled
+        invalid = true
+    if invalid:
+      let document = this.asNode.document
+      document.ruleMap = nil
+      let root = document.asParentNode.firstElementChild
+      if root != nil:
+        root.invalidate()
+
 jsClassDef(SheetElement): # fake class
   jsextends HTMLElementDef
 
 # <link>
 proc isDisabled(link: HTMLLinkElement): bool =
+  let window = link.asNode.document.window
+  if window == nil or not window.settings.styling:
+    return true
   let title = link.asElement.attr(satTitle)
   if title == "":
     return link.relList.containsIgnoreCase(satAlternate) or
@@ -7553,16 +7610,18 @@ proc updateSheetFinish(window: Window; this: SheetElement; res: LoadSheetResult;
     env: ParseSheetEnv; i: int) =
   this.updateSheet(res.head, res.tail)
   if this.asNode.isConnected():
-    let document = this.asNode.document
+    let disabled = this.isDisabled()
     for sheet in this.sheets:
-      sheet.disabled = sheet.title != "" and sheet.title != document.sheetTitle
+      sheet.disabled = disabled
 
 proc updateSheet*(this: HTMLStyleElement) =
   let document = this.asNode.document
   let window = document.window
-  if window != nil:
+  if window != nil and window.settings.styling:
     window.parseStylesheet(this.asSheetElement, this.asNode.textContent.asStr,
       document.baseURL, DefaultCharset, CAtomNull, updateSheetFinish, nil, 0)
+  elif this.sheetHead != nil:
+    this.asSheetElement.updateDisabled()
 
 jsClassPublicDef(HTMLStyleElement):
   jsextends SheetElementDef

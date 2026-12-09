@@ -1024,6 +1024,15 @@ Specify a user style sheet specific to the site.
 Refer to \f[CR]buffer.user\-style\f[R] for details.
 .RE
 .TP
+author\-style\-title = \(lq\(rq
+\f[B]string\f[R]
+.RS
+The selected author style\(cqs title.
+Some pages provide alternate stylesheets to choose from; you can inspect
+the available titles by opening the style menu using the \f[CR]s c\f[R]
+combination.
+.RE
+.TP
 ask\-download\-dir = external.ask\-download\-dir
 \f[B]string\f[R]
 .RS
@@ -1438,7 +1447,16 @@ Toggle the menu.
 .RE
 .TP
 openBufferMenu
+\f[B]s b\f[R]
+.RS
 Open the buffer selection menu.
+.RE
+.TP
+openStyleMenu
+\f[B]s c\f[R]
+.RS
+Open the page style selection menu.
+.RE
 .TP
 viewImage
 \f[B]I\f[R]
@@ -1584,6 +1602,9 @@ toggleScripting
 .RS
 Reload the current buffer with scripting enabled/disabled.
 .RE
+.TP
+toggleStyling
+Toggle styling in the current buffer.
 .TP
 toggleCookie
 \f[B]M\-k\f[R]

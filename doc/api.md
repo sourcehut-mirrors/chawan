@@ -298,10 +298,13 @@ Following properties (functions/getters) are defined by `Pager`:
   returned.  Otherwise, the user's input is returned as a string.
 
 `openMenu(x?, y?)`
-: Opens the context menu at the specified position.
+: Open the context menu at the specified position.
 
 `openBufferMenu(x?, y?)`
-: Opens the buffer selection menu at the specified position.
+: Open the buffer selection menu at the specified position.
+
+`openStyleMenu(x?, y?)`
+: Open the style selection menu at the specified position.
 
 `openCustomMenu(name, init = {x: buffer.acursorx, y: buffer.acursory})`
 : Open a custom menu at the specified position.  `name` specifies the menu
@@ -547,6 +550,25 @@ Following properties (functions/getters) are defined by `Buffer`:
   If no connection to the URL has been established yet, this closes the
   buffer.  Otherwise, the buffer is preserved, but without loading any more
   data or resources.
+
+`async toggleStyling(force?)`
+: Set styling to true, false, or the opposite of the current setting if
+  the "force" argument is not provided.
+
+`async getStyleSets()`
+: Get the style sets (alternate stylesheet titles) as well as the current
+  style set in the format of `[titles, currentTitle, defaultTitle]` where
+  "titles" is an array of available style titles (as specified in the
+  `<link>` tag's `title` attribute), "currentTitle" the currently selected
+  style and "defaultTitle" the document's default style set.
+
+  If styling is disabled on the page (e.g. by `styling = false`), then
+  "current" is `null`.
+
+`async setStyleSet(title)`
+: Set the selected author style set on the page.  `title` must be
+  a style either retrieved from `getStyleSets` or `null` for disabling
+  styles.
 
 `url`
 : Getter for the buffer's URL.  Note: this returns a `URL` object, not a

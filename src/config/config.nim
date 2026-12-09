@@ -269,6 +269,7 @@ type
 
     # siteconf-only, not available in config
     coAddEntry = "-cha-addEntry" # pseudo-rule for new entries
+    coAuthorStyleTitle = "authorStyleTitle"
     coFilterCmd = "filterCmd"
     coHost = "host"
     coInsecureSslNoVerify = "insecureSslNoVerify"
@@ -416,6 +417,7 @@ const OptionMap = [
   coProxy: (cotURL, csNetwork),
 
   coAddEntry: (cotString, csSiteconf),
+  coAuthorStyleTitle: (cotString, csSiteconf),
   coFilterCmd: (cotString, csSiteconf),
   coHost: (cotRegex, csSiteconf),
   coInsecureSslNoVerify: (cotBool, csSiteconf),
@@ -441,7 +443,7 @@ const SiteconfOptions = {
   coCookie, coScripting, coRefererFrom, coImages, coStyling,
   coInsecureSslNoVerify, coAutofocus, coMetaRefresh, coHistory, coVisited,
   coMarkLinks, coShareCookieJar, coUserStyle, coFilterCmd, coDocumentCharset,
-  coProxy, coDefaultHeaders, coAskDownloadDir
+  coProxy, coDefaultHeaders, coAskDownloadDir, coAuthorStyleTitle
 }
 
 type
@@ -2283,6 +2285,7 @@ s LF saveLink
 s s saveScreen
 s S saveSource
 s b openBufferMenu
+s c openStyleMenu
 m mark
 ` gotoMark
 ' gotoMarkY

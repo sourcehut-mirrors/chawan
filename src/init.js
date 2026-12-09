@@ -264,7 +264,8 @@ for (const it of ["cursorLeft", "cursorDown", "cursorUp", "cursorRight",
 for (const it of ["cursorLineBegin", "cursorLineTextStart", "cursorLineEnd",
         "cancel", "cursorMiddleColumn", "cursorLeftEdge", "cursorRightEdge",
         "cursorMiddle", "markURL", "reshape", "editScreen", "editSource",
-        "saveLink", "saveScreen", "saveSource", "toggleImages"]) {
+        "saveLink", "saveScreen", "saveSource", "toggleImages",
+        "toggleStyling"]) {
     cmd[it] = () => buffer[it]();
 }
 
@@ -275,7 +276,7 @@ for (const it of ["redraw", "toggleSource", "nextBuffer", "prevBuffer",
         "dupeBuffer", "load", "loadCursor", "saveLink", "toggleImages",
         "writeInputBuffer", "showFullAlert", "toggleLinkHints", "peek",
         "peekCursor", "quit", "suspend", "searchPrev", "searchNext",
-        "openBufferMenu"]) {
+        "openBufferMenu", "openStyleMenu"]) {
     cmd[it] = () => pager[it]();
 }
 
@@ -284,7 +285,7 @@ for (const it of ["cursorDown", "cursorUp", "cursorTop", "cursorBottom",
         "cursorMiddle", "halfPageDown", "halfPageUp", "halfPageLeft",
         "halfPageRight", "pageDown", "pageUp", "pageLeft", "pageRight",
         "scrollDown", "scrollUp", "click", "cancel"]) {
-    cmd.select[it] = n => select[it](n);
+    cmd.select[it] = n => select[it](n)
 }
 
 /* line */
@@ -1148,6 +1149,7 @@ function mainMenu(m) {
     toggle("Enable cookies & reload  (M-k)",
            "Disable cookies & reload (M-k)", cmd.toggleCookie,
                                              buffer.init.cookie, "M-k")
+    m.menu("Select stylesheet        (s c)", cmd.openStyleMenu, "s c");
     m.line()
     m.item("Bookmark page            (M-a)", cmd.addBookmark, "M-a")
     m.item("Open bookmarks           (M-b)", cmd.openBookmarks, "M-b")
@@ -1187,6 +1189,20 @@ function bufferMenu(m) {
     m.line("comma (,)/period (.): previous/next │ D: delete");
 }
 
+async function styleMenu(m) {
+    const [styles, current] = await buffer.getStyleSets();
+    m.item("No Style", () => buffer.setStyleSet(null));
+    if (current == null)
+        m.select();
+    for (const style of styles) {
+        const name = style == "" ? "Default Page Style" : style;
+        m.item(name, () => buffer.setStyleSet(style));
+        if (current == style)
+            m.select();
+    }
+}
+
+/* private */
 Pager.prototype.openMenuInternal = function(x, y, options, doneCb = null) {
     const buffer = this.buffer;
     x ??= this.menu ? this.menu.x + this.menu.width - 1 : buffer?.acursorx;
@@ -1206,17 +1222,8 @@ Pager.prototype.openMenuInternal = function(x, y, options, doneCb = null) {
     this.pushMenu(select);
 }
 
-/* public */
-Pager.prototype.openCustomMenu = async function(name, init = {}) {
-    if (typeof name === "object") /* backwards compat with 0.5-dev */
-        init = name, name = init.name;
-    const {x, y} = init;
-    if (!this.menuMap)
-        this.menuMap = await Util.importModule("$CHA_DIR/menu.js");
-    if (!(name in this.menuMap))
-        throw TypeError(`menu ${name} not found`);
-    const options = new SelectBuilder(config.select);
-    const res = this.menuMap[name](options);
+/* private */
+Pager.prototype.openMenuInternalAsync = async function(x, y, res, options) {
     if (res instanceof Promise) {
         const loadingOptions = new SelectBuilder(config.select);
         loadingOptions.line("Loading...");
@@ -1243,6 +1250,20 @@ Pager.prototype.openCustomMenu = async function(name, init = {}) {
 }
 
 /* public */
+Pager.prototype.openCustomMenu = async function(name, init = {}) {
+    if (typeof name === "object") /* backwards compat with 0.5-dev */
+        init = name, name = init.name;
+    const {x, y} = init;
+    if (!this.menuMap)
+        this.menuMap = await Util.importModule("$CHA_DIR/menu.js");
+    if (!(name in this.menuMap))
+        throw TypeError(`menu ${name} not found`);
+    const options = new SelectBuilder(config.select);
+    const res = this.menuMap[name](options);
+    return this.openMenuInternalAsync(x, y, res, options);
+}
+
+/* public */
 Pager.prototype.openMenu = async function(x = undefined, y = undefined) {
     const options = new SelectBuilder(config.select);
     mainMenu(options);
@@ -1254,6 +1275,13 @@ Pager.prototype.openBufferMenu = async function(x = undefined, y = undefined) {
     const options = new SelectBuilder(config.select);
     bufferMenu(options);
     return this.openMenuInternal(x, y, options);
+}
+
+/* public */
+Pager.prototype.openStyleMenu = async function(x = undefined, y = undefined) {
+    const options = new SelectBuilder(config.select);
+    const res = styleMenu(options);
+    return this.openMenuInternalAsync(x, y, res, options);
 }
 
 /* public */
@@ -3170,6 +3198,31 @@ const ReTextStart = /\S/gu;
             return "";
         return iface.getSelectionText(sel.startx, sel.starty, sel.endx,
                                       sel.endy, sel.selectionType)
+    }
+
+    /* public */ async getStyleSets() {
+        const iface = this.iface;
+        if (iface == null)
+            return [[], null, null];
+        const sets = await iface.getStyleSets();
+        const defaultTitle = sets.pop();
+        const current = sets.pop();
+        return [sets, this.init.styling ? current : null, defaultTitle];
+    }
+
+    /* public */ async setStyleSet(set) {
+        const iface = this.iface;
+        if (iface == null)
+            return;
+        return iface.setStyleSet(set != null, set ?? "");
+    }
+
+    /* public */ async toggleStyling(force = undefined) {
+        const iface = this.iface;
+        if (iface == null)
+            return;
+        const styling = force ?? !this.init.styling;
+        return iface.setStyleSet(styling, "");
     }
 
     /* public */ async saveScreen() {

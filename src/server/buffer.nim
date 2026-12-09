@@ -871,6 +871,11 @@ proc onload(bc: BufferContext; data: InputData) =
           handle.resolveTask(bcGetTitle, bc.document.title)
         bc.resolveLoad(handle, bc.bytesRead, 0) #TODO content-length
 
+proc getStyleSets(bc: BufferContext; handle: PagerHandle): seq[Str] {.proxy.} =
+  if bc.document != nil:
+    return bc.document.getStyleSets()
+  return @[]
+
 proc getTitle(bc: BufferContext; handle: PagerHandle): Str {.proxy: pfTask.} =
   if bc.document != nil:
     let title = bc.document.findFirst(ttTitle)
@@ -1332,6 +1337,24 @@ proc select(bc: BufferContext; handle: PagerHandle; selected: int32):
     bc.maybeReshape()
   return initClickResult()
 
+proc setStyleSet(bc: BufferContext; handle: PagerHandle; styling: bool;
+    title: Str) {.proxy.} =
+  let oldStyling = bc.config.styling
+  bc.window.settings.styling = styling
+  bc.config.styling = styling
+  let document = bc.document
+  if document != nil: #TODO document is not nil?
+    let oldTitle = document.sheetTitle
+    if styling:
+      document.setStyleSet(bc.window, title)
+    if oldStyling != styling or title != oldTitle:
+      for desc in document.asNode.descendantsShadowIncl:
+        if (let link = desc as HTMLLinkElement; link != nil):
+          bc.window.loadLink(link)
+        elif (let style = desc as HTMLStyleElement; style != nil):
+          style.updateSheet()
+    bc.maybeReshape()
+
 proc readCanceled(bc: BufferContext; handle: PagerHandle) {.proxy.} =
   bc.restoreFocus()
 
@@ -1603,6 +1626,7 @@ const ProxyMap = [
   bcGetLines: getLinesCmd,
   bcGetLinks: getLinksCmd,
   bcGetSelectionText: getSelectionTextCmd,
+  bcGetStyleSets: getStyleSetsCmd,
   bcGetTitle: getTitleCmd,
   bcGotoAnchor: gotoAnchorCmd,
   bcHideHints: hideHintsCmd,
@@ -1612,6 +1636,7 @@ const ProxyMap = [
   bcReadCanceled: readCanceledCmd,
   bcReadSuccess: readSuccessCmd,
   bcSelect: selectCmd,
+  bcSetStyleSet: setStyleSetCmd,
   bcShowHints: showHintsCmd,
   bcSubmitForm: submitFormCmd,
   bcToggleImages: toggleImagesCmd,
@@ -1777,6 +1802,7 @@ proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
       quit(1)
     bc.document.applyUASheet()
     bc.document.applyUserSheets(bc.config.userStyle)
+    bc.document.sheetTitle = bc.config.authorStyleTitle
     bc.runBuffer()
   # break up cycles
   deinitCAtomFactory()
