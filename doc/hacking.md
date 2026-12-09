@@ -420,9 +420,9 @@ Note: following text assumes you are compiling in debug mode, i.e.
 
 "eprint x, y" prints x, y to stderr, space separated.
 
-Normally you can view what you printed through the M-c M-c (escape + c
-twice) console.  Except when you're printing from the pager, then do
-`cha [...] 2>a` and check the "a" file.
+Normally you can view what you printed through the `M-c M-c` (type
+`ESC` then `c`, twice) console.  Except when you're printing from the
+pager, then do `cha [...] 2>a` and check the "a" file.
 
 Sometimes, printing to the console triggers a self-feeding loop of printing
 to the console.  To avoid this, disable the console buffer:
@@ -465,33 +465,41 @@ $ ./test/layout/add test/layout/my-test-case.html
 
 ### Debugging JavaScript issues
 
-While Chawan lacks a real debugger, it is possible to "mock" resources as
-follows for printf (or, well, console.log) debugging.
-
-First, check the URL of the JS file to replace, and add to
-~/.chawan/browsecap:
-
-```
-https; /cgi-bin/get-custom-js %s; cgioutput; resource; match=https://example\.org/js/blah\.js
-```
-
-Then, save blah.js in ~/.chawan/mock/blah.js (e.g., using `s S`), and
-create a CGI script in ~/.chawan/cgi-bin/get-custom-js:
+While Chawan lacks a real debugger, it is possible to "mock" resources for
+e.g. console.log based debugging.  For example, you can replace a remote
+JS file with a local copy (saved using e.g. `s S`) by adding to
+`~/.chawan/browsecap`:
 
 ```
-#!/bin/sh
-
-echo Content-Type: text/javascript
-echo
-
-case $1 in
-*blah.js)
-	cat ../mock/blah.js
-esac
+https; file:///home/me/.chawan/mock/blah.js; uri; resource; match=https://example\.org/js/blah\.js
 ```
 
 Now you can edit ~/.chawan/mock/blah.js to your heart's content until the
 source of the issue becomes clear.
+
+Further, for mocking dynamic pages, you can use a local CGI script.
+In `~/.chawan/browsecap`:
+
+```
+https; /cgi-bin/example.cgi %s %?; cgioutput; resource; match=https://example\.org/.*
+```
+
+Then, create a CGI script in ~/.chawan/cgi-bin/get-custom-js:
+
+```
+#!/bin/sh
+
+echo Content-Type: text/html
+echo
+
+case $1 in
+index.html)
+	echo "this will be printed in place of index.html's contents"
+	echo "query string: $2"
+esac
+```
+
+See [**cha-mailcap**](mailcap.md)(5) for details on the browsecap system.
 
 ### Sandbox violations
 
