@@ -59,4 +59,9 @@ then	echo "wrong CGI variables"
 	exit 1
 fi
 
+if ! $CHA -obuffer.styling=false -Ctest.toml no-style.html | diff no-style.expected -
+then	echo "styling=false"
+	exit 1
+fi
+
 $CHA -Cconfig.toml -e 'quit()'

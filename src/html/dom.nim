@@ -795,7 +795,7 @@ proc matchesList(element, scope: Element; cxsels: SelectorList): bool {.
 proc parseHTMLFragment(ctx: JSContext; element: Element; s: openArray[char]):
   seq[Node] {.importc: "cha_$1".}
 proc parseDocumentWriteChunk(wrapper: RootRef) {.importc: "cha_$1".}
-proc applyStyle(element: Element) {.importc: "cha_$1".}
+proc applyStyle(element: Element; window: Window) {.importc: "cha_$1".}
 proc getClientRects(element: Element; firstOnly, blockOnly: bool): seq[DOMRect]
   {.importc: "cha_$1".}
 proc ensureLayout(bc: RootRef; element: Element) {.importc: "cha_$1".}
@@ -3798,7 +3798,8 @@ proc applyUserSheets*(document: Document; user: openArray[Str]) =
   if root != nil:
     root.invalidate()
 
-proc getRuleMap*(root: RootNode; document: Document): CSSRuleMap =
+proc getRuleMap*(document: Document; root: RootNode; window: Window):
+    lent CSSRuleMap =
   if root.ruleMap == nil:
     let map = newCSSRuleMap(document.quirksMode == qmQuirks)
     var sheet = document.uaSheetsHead
@@ -3809,11 +3810,12 @@ proc getRuleMap*(root: RootNode; document: Document): CSSRuleMap =
     while sheet != nil:
       map.add(sheet)
       sheet = sheet.next
-    sheet = root.authorSheetsHead
-    while sheet != nil:
-      if not sheet.disabled and sheet.applies:
-        map.add(sheet)
-      sheet = sheet.next
+    if window.settings.styling:
+      sheet = root.authorSheetsHead
+      while sheet != nil:
+        if not sheet.disabled and sheet.applies:
+          map.add(sheet)
+        sheet = sheet.next
     root.ruleMap = map
   root.ruleMap
 
@@ -5598,7 +5600,9 @@ proc ensureStyle*(element: Element) =
   # note: it is not valid to call this on disconnected elements
   if element.computed == nil or efRestyle in element.flags:
     element.flags.excl(efRestyle)
-    element.applyStyle()
+    let window = element.asNode.document.window
+    if window != nil:
+      element.applyStyle(window)
 
 proc hasClass*(element: Element; class: CAtom): bool =
   if efQuirks in element.flags:
