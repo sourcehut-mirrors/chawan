@@ -619,6 +619,28 @@ Otherwise, the buffer is preserved, but without loading any more data or
 resources.
 .RE
 .TP
+\f[CR]async toggleStyling(force?)\f[R]
+Set styling to true, false, or the opposite of the current setting if
+the \(lqforce\(rq argument is not provided.
+.TP
+\f[CR]async getStyleSets()\f[R]
+Get the style sets (alternate stylesheet titles) as well as the current
+style set in the format of
+\f[CR][titles, currentTitle, defaultTitle]\f[R] where \(lqtitles\(rq is
+an array of available style titles (as specified in the
+\f[CR]<link>\f[R] tag\(cqs \f[CR]title\f[R] attribute),
+\(lqcurrentTitle\(rq the currently selected style and
+\(lqdefaultTitle\(rq the document\(cqs default style set.
+.RS
+If styling is disabled on the page (e.g.\ by
+\f[CR]styling = false\f[R]), then \(lqcurrent\(rq is \f[CR]null\f[R].
+.RE
+.TP
+\f[CR]async setStyleSet(title)\f[R]
+Set the selected author style set on the page.
+\f[CR]title\f[R] must be a style either retrieved from
+\f[CR]getStyleSets\f[R] or \f[CR]null\f[R] for disabling styles.
+.TP
 \f[CR]url\f[R]
 Getter for the buffer\(cqs URL.
 Note: this returns a \f[CR]URL\f[R] object, not a string.
