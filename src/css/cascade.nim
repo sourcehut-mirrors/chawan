@@ -524,12 +524,11 @@ proc applyDeclarations(map: RuleListMap; pseudo: PseudoElement;
     parent, element: Element; window: Window; old: CSSValues): CSSValues =
   map[pseudo].applyDeclarations(pseudo, parent, element, window, old)
 
-proc applyStyle(element: Element) {.exportc: "cha_$1".} =
+proc applyStyle(element: Element; window: Window) {.exportc: "cha_$1".} =
   let document = element.asNode.document
-  let window = document.window
   var depends = DependencyInfo.default
   var map = RuleListMap.default
-  map.calcRules(element, document.getRuleMap(), depends)
+  map.calcRules(element, document.getRuleMap(window), depends)
   let style = element.cachedStyle
   if window.settings.styling and style != nil:
     #TODO store this in CSSStyleDeclaration

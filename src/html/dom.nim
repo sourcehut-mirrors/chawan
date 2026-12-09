@@ -779,7 +779,7 @@ proc matchesList(element: Element; cxsels: SelectorList): bool {.
 proc parseHTMLFragment(ctx: JSContext; element: Element; s: openArray[char]):
   seq[Node] {.importc: "cha_$1".}
 proc parseDocumentWriteChunk(wrapper: RootRef) {.importc: "cha_$1".}
-proc applyStyle(element: Element) {.importc: "cha_$1".}
+proc applyStyle(element: Element; window: Window) {.importc: "cha_$1".}
 proc getClientRects(element: Element; firstOnly, blockOnly: bool): seq[DOMRect]
   {.importc: "cha_$1".}
 proc sheetLoaded(bc: RootRef) {.importc: "cha_$1".}
@@ -3620,7 +3620,7 @@ proc applyUserSheet*(document: Document; user: string) =
   if document.documentElement != nil:
     document.documentElement.invalidate()
 
-proc getRuleMap*(document: Document): CSSRuleMap =
+proc getRuleMap*(document: Document; window: Window): CSSRuleMap =
   if document.ruleMap == nil:
     let map = newCSSRuleMap(document.quirksMode == qmQuirks)
     var sheet = document.uaSheetsHead
@@ -3628,11 +3628,12 @@ proc getRuleMap*(document: Document): CSSRuleMap =
       map.add(sheet)
       sheet = sheet.next
     map.add(document.userSheet)
-    sheet = document.authorSheetsHead
-    while sheet != nil:
-      if not sheet.disabled and sheet.applies:
-        map.add(sheet)
-      sheet = sheet.next
+    if window.settings.styling:
+      sheet = document.authorSheetsHead
+      while sheet != nil:
+        if not sheet.disabled and sheet.applies:
+          map.add(sheet)
+        sheet = sheet.next
     document.ruleMap = map
   return document.ruleMap
 
@@ -5333,7 +5334,9 @@ proc invalidate*(element: Element) =
 proc ensureStyle*(element: Element) =
   if element.computed == nil or efRestyle in element.flags:
     element.flags.excl(efRestyle)
-    element.applyStyle()
+    let window = element.asNode.document.window
+    if window != nil:
+      element.applyStyle(window)
 
 proc hasInsertionSteps(element: Element): bool =
   element.tagType in {ttLink, ttImg, ttStyle, ttScript} or

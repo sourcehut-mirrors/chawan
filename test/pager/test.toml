@@ -7,7 +7,7 @@ siteconf.test = {
 
 display = {
 	format-mode = ["italic"],
-	color-mode = "auto"
+	color-mode = "true-color"
 }
 
 [buffer]
