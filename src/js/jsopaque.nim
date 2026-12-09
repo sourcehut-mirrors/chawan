@@ -358,6 +358,7 @@ proc logPromises*(ctx: JSContext; f: ChaFile) =
     discard f.write("Unhandled promise rejection: ")
     JS_PrintValue(ctx, writeToFile, cast[pointer](f), it.reason.vc, nil)
     discard f.writeLine()
+  rtOpaque.unhandledPromises = @[]
   discard f.flush()
 
 {.pop.} # raises

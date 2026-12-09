@@ -411,7 +411,8 @@ proc cleanup(pager: Pager) =
         if chaStderr.write(buffer.toOpenArray(0, n - 1)).isErr:
           break
 
-proc runJSJobs(pager: Pager; rt: JSRuntime): Opt[void] =
+proc runJSJobs(pager: Pager; ctx: JSContext): Opt[void] =
+  let rt = JS_GetRuntime(ctx)
   rt.runMicrotasks() #TODO handle after invoking callbacks instead?
   while (let task = rt.popTask(); task != nil):
     if task.cb(task.ctx, task.env).isErr:
@@ -419,6 +420,7 @@ proc runJSJobs(pager: Pager; rt: JSRuntime): Opt[void] =
       pager.console.error(initStrM("Exception in task from source ",
         task.source, ": ", task.ctx.getExceptionMsg()))
     rt.runMicrotasks()
+  ctx.logPromises(pager.console.err)
   if pager.exitCode != -1:
     return err()
   ok()
@@ -1832,7 +1834,7 @@ proc handleRead(pager: Pager; ctx: JSContext; fd: cint): JSValue =
     else:
       pager.loader.onRead(fd)
       if data of ConnectData:
-        if pager.runJSJobs(JS_GetRuntime(ctx)).isErr:
+        if pager.runJSJobs(ctx).isErr:
           return JS_EXCEPTION
   else:
     chaAssert false
@@ -1981,7 +1983,7 @@ proc inputLoop(pager: Pager; ctx: JSContext): Opt[void] =
     pager.term.respectSigint()
     pager.loader.unblockRegister()
     pager.loader.unregistered.setLen(0)
-    ?pager.runJSJobs(JS_GetRuntime(ctx))
+    ?pager.runJSJobs(ctx)
     if pager.bufferInit == nil and pager.lineEdit == nil:
       # No buffer to display.
       # Perhaps we failed to load every single URL the user passed us...
@@ -2020,7 +2022,7 @@ proc headlessLoop(pager: Pager; ctx: JSContext): Opt[void] =
     pager.loader.unblockRegister()
     pager.loader.unregistered.setLen(0)
     discard pager.timeouts[].run(ctx, pager.console)
-    ?pager.runJSJobs(JS_GetRuntime(ctx))
+    ?pager.runJSJobs(ctx)
   ok()
 
 proc run*(pager: Pager; ctx: JSContext; pages: openArray[JSValue];

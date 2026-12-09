@@ -14,7 +14,7 @@ import utils/opt
 import utils/twtstr
 
 type Console* = ref object
-  err: ChaFile
+  err*: ChaFile
 
 # Forward declarations
 proc flush*(console: Console)
