@@ -314,10 +314,18 @@ type
     node: JSWeakRef[NodeObj] # key
     slot: JSWeakRef[HTMLSlotElementObj]
 
+  ElementIdMapType = enum
+    eimtId, eimtName
+
+  ElementIdMapItem = object
+    t: ElementIdMapType
+    element: JSWeakRef[ElementObj]
+
   RootNode* = JSRef[RootNodeObj]
 
   RootNodeObj = object of ParentNodeObj
-    elementIdMap: seq[ptr ElementObj]
+    elementIdMap: seq[ElementIdMapItem] # map for id -> element (also
+                                        # name -> element for some tag types)
     elementIdMapLoad: int
     authorSheetsHead: CSSStylesheet
     ruleMap: CSSRuleMap
@@ -982,13 +990,6 @@ iterator elementDescendants*(node: ParentNode; tag: TagType): HTMLElement
   for desc in node.descendants:
     if (let desc = desc as HTMLElement; desc != nil):
       if desc.tagType == tag:
-        yield desc
-
-iterator elementDescendants(node: ParentNode; tag: set[TagType]): HTMLElement
-    {.inline.} =
-  for desc in node.descendants:
-    if (let desc = desc as HTMLElement; desc != nil):
-      if desc.tagType in tag:
         yield desc
 
 iterator displayedElements*(window: Window): Element {.inline.} =
@@ -2025,10 +2026,9 @@ proc removeImpl(parent: ParentNode; ctx: JSContext; node: Node;
         slotRemoved = true
         slot.assignSlottables(node as ShadowRoot)
       if oldRootDocumentLike != nil:
-        if element.id != satUempty:
         # try to remove from the old root; this might not do anything if
         # this is a descendant of a shadow root
-          oldRootDocumentLike.removeElementId(element)
+        oldRootDocumentLike.removeElementId(element)
         oldRootDocumentLike.applyStyleDependencies(element,
           DependencyInfo.default)
       element.removingSteps(oldRootDocumentLike)
@@ -2931,10 +2931,9 @@ proc insert1(parent: ParentNode; ctx: JSContext; node, before: Node;
       last.internalNext = rootNode
     if (let element = desc as Element; element != nil):
       slotInserted = slotInserted or element.tagType == ttSlot
-      if element.id != satUempty:
-        if element.asNode.rootNode == rootDocumentLike.asNode:
-          # rootNode cannot be nil, so neither can rootDocumentLike here
-          rootDocumentLike.addElementId(element)
+      if element.asNode.rootNode == rootDocumentLike.asNode:
+        # rootNode cannot be nil, so neither can rootDocumentLike here
+        rootDocumentLike.addElementId(element)
       element.insertionSteps(ctx, postConnectionNodes)
       if element.custom == cesCustom:
         #TODO append parentDocument to element custom registry
@@ -3098,49 +3097,68 @@ jsClassPublicDef(ParentNode): # fake class
   jsextends NodeDef
 
 # RootNode
-proc addElementId0(this: RootNode; element: ptr ElementObj) =
+proc tabHashFast(item: ElementIdMapItem): Hash =
+  case item.t
+  of eimtId: item.element[].id.hash()
+  of eimtName: item.element[].name.hash()
+
+proc tabIsEmpty(item: ElementIdMapItem): bool =
+  item.element.fastEq(nil)
+
+proc atom(item: ElementIdMapItem): uint32 =
+  case item.t
+  of eimtId: uint32(item.element[].id)
+  of eimtName: uint32(item.element[].name)
+
+proc tabKeyEq(item: ElementIdMapItem; id: CAtom): bool =
+  item.atom == uint32(id)
+
+proc tabKeyEq(a, b: ElementIdMapItem): bool =
+  a.t == b.t and a.element == b.element
+
+proc addElementId0(this: RootNode; item: sink ElementIdMapItem) =
   let mask = this.elementIdMap.len - 1
-  var element = element
-  let hcache = element.id.hash()
+  var item = item
+  let hcache = tabHashFast(item)
   var home = hcache and mask
   for i, it in this.elementIdMap.mtabPairs(hcache):
-    if it == nil:
-      it = element
+    if tabIsEmpty(it):
+      it = item
       break
     # if either
     # * "it"'s id is closer to its home than element's id
     # * or if "it" has the same id as element, but element comes earlier
     # then swap out "it" for element.
-    let ihash = it.id.hash()
+    let ihash = tabHashFast(it)
     if tabSwap(home, ihash, i, mask) or
-        it.id == element.id and Element(element).precedes(Element(it)):
-      swap(it, element)
+        it.atom == item.atom and item.element[].precedes(it.element[]):
+      swap(it, item)
       home = ihash and mask
 
-proc addElementId(this: RootNode; element: Element) =
+# elements whose name prop is cached in elementIdMap
+# (note: it also includes a[name] for faster fragment matching)
+const NamePropElements = {ttEmbed, ttForm, ttImg, ttObject, ttA}
+
+proc addElementId(this: RootNode; t: ElementIdMapType; element: Element) =
   let oldLoad = this.elementIdMapLoad
   for it in this.elementIdMap.prepareTableAdd(oldLoad, init = 32):
-    if it != nil:
+    if not tabIsEmpty(it):
       this.addElementId0(it)
   inc this.elementIdMapLoad
-  this.addElementId0(addr element[])
+  this.addElementId0(ElementIdMapItem(t: t, element: element.toWeak()))
 
-proc tabHashFast(element: ptr ElementObj): Hash =
-  element.id.hash()
-
-proc tabIsEmpty(element: ptr ElementObj): bool =
-  element == nil
-
-proc tabKeyEq(element: ptr ElementObj; id: CAtom): bool =
-  element.id == id
-
-proc tabKeyEq(a, b: ptr ElementObj): bool =
-  a == b
+proc addElementId(this: RootNode; element: Element) =
+  if element.id != satUempty:
+    this.addElementId(eimtId, element)
+  if element.tagType in NamePropElements and
+      element.name != satUempty and element.name != CAtomNull:
+    this.addElementId(eimtName, element)
 
 proc getElementById*(this: RootNode; id: CAtom): Element =
-  if id != satUempty:
+  if id != CAtomNull and id != satUempty:
     for it in this.elementIdMap.tabGetAll(id):
-      return Element(it)
+      if it.t == eimtId:
+        return it.element[]
   Element(nil)
 
 proc getElementById(this: RootNode; ctx: JSContext; val: JSValueConst):
@@ -3150,9 +3168,16 @@ proc getElementById(this: RootNode; ctx: JSContext; val: JSValueConst):
   ?ctx.fromJSView(atom, id)
   ctx.toJS(this.getElementById(id.view()))
 
+proc removeElementId(this: RootNode; t: ElementIdMapType; element: Element) =
+  let item = ElementIdMapItem(t: t, element: element.toWeak())
+  tabDelImpl(this.elementIdMap, this.elementIdMapLoad, item, tabHashFast(item))
+
 proc removeElementId(this: RootNode; element: Element) =
-  tabDelImpl(this.elementIdMap, this.elementIdMapLoad, addr element[],
-    element.id.hash())
+  if element.id != satUempty:
+    this.removeElementId(eimtId, element)
+  if element.tagType in NamePropElements and
+      element.name != satUempty and element.name != CAtomNull:
+    this.removeElementId(eimtName, element)
 
 proc tabKeyEq(item: SlotMapItem; node: Node): bool =
   # note: we depend on fastEq returning false for dead weak refs here
@@ -3608,25 +3633,32 @@ proc scriptingEnabled*(document: Document): bool =
     return false
   return document.window.settings.scripting != smFalse
 
-proc getElementsById*(document: Document; id: CAtom): JSRootRef =
-  # for WindowProperties
-  #TODO should also return img[name]
+proc getElementsById*(document: Document; id: CAtom; nameOnly: bool):
+    JSRootRef =
+  # for WindowProperties & Document properties
   if id != satUempty and document.elementIdMap.len > 0:
     let mask = document.elementIdMap.len - 1
     let hcache = id.hash()
     for i, it in document.elementIdMap.tabPairs(hcache):
-      if it == nil:
+      if tabIsEmpty(it):
         break
-      if it.id == id:
-        let next = document.elementIdMap[(i + 1) and mask]
-        if next != nil and next.id == id:
+      let element {.cursor.} = it.element[]
+      if nameOnly and it.t == eimtId and
+          (element.tagType != ttImg or element.name == satUempty or
+            element.name == CAtomNull):
+        continue
+      if tabKeyEq(it, id) and (it.t == eimtId or element.tagType != ttA):
+        let next {.cursor.} = document.elementIdMap[(i + 1) and mask]
+        if not tabIsEmpty(next) and tabKeyEq(next, id):
           # sad, but what can you do
           let collection = newHTMLCollection(
             document.asNode,
             match = proc(this: Collection; node: Node): bool {.nimcall.} =
               let element = node as Element
               if element != nil:
-                return element.id == this.atoms[0]
+                return element.id == this.atoms[0] or
+                  element.tagType in NamePropElements and
+                  element.name == this.atoms[0]
               false,
             cmSubtree,
             cnGetElementsById
@@ -3634,7 +3666,7 @@ proc getElementsById*(document: Document; id: CAtom): JSRootRef =
           if collection != nil:
             collection.atoms = newDOMTokenArray(id)
           return collection.asRootRef
-        return cast[Element](it).asRootRef
+        return it.element[].asRootRef
   JSRootRef(nil)
 
 proc baseURL*(document: Document): URL =
@@ -3823,14 +3855,17 @@ proc getRuleMap*(document: Document; root: RootNode; window: Window):
   root.ruleMap
 
 proc findAnchor*(document: Document; id: Str): Element =
-  if id.len == 0:
-    return Element(nil)
-  let id = id.toAtom()
-  for child in document.asParentNode.elementDescendants:
-    if child.id == id:
-      return child
-    if child.tagType == ttA and child.name == id:
-      return child
+  if id.len > 0:
+    let id = id.toAtom()
+    for it in document.elementIdMap.tabGetAll(id):
+      let element {.cursor.} = it.element[]
+      case it.t
+      of eimtId:
+        if element.id == id:
+          return element
+      of eimtName:
+        if element.tagType == ttA and element.name == id:
+          return element
   return Element(nil)
 
 proc findMetaRefresh*(document: Document): HTMLElement =
@@ -4266,28 +4301,27 @@ jsClassPublicDef(Document):
   proc names(ctx: JSContext; document: Document): JSPropertyEnumList
       {.jspropnames.} =
     var list = newJSPropertyEnumList(ctx, 0)
-    #TODO exposed embed, exposed object
-    const Tags = {ttForm, ttIframe, ttImg}
-    for child in document.asParentNode.elementDescendants(Tags):
-      if child.name != CAtomNull and child.name != satUempty:
-        if child.tagType == ttImg and child.id != satUempty:
-          list.incl(child.id.toStr())
-        list.incl(child.name.toStr())
+    for it in document.elementIdMap:
+      if not tabIsEmpty(it):
+        let element {.cursor.} = it.element[]
+        case it.t
+        of eimtId:
+          if element.tagType == ttImg and
+              element.name != CAtomNull and element.name != satUempty:
+            list.incl(element.id.toStr())
+        of eimtName:
+          if element.tagType != ttA:
+            list.incl(element.name.toStr())
     return list
 
   proc getter(ctx: JSContext; document: Document; atom: JSAtom): JSValue
       {.jsgetownprop.} =
     var id: CAtomRaw
     ?ctx.fromJSView(atom, id)
-    if id != CAtomNull and id != satUempty:
-      #TODO exposed embed, exposed object
-      const Tags = {ttForm, ttIframe, ttImg}
-      for child in document.asParentNode.elementDescendants(Tags):
-        if child.tagType == ttImg and child.id == id and
-            child.name != CAtomNull and child.name != satUempty:
-          return ctx.toJS(child)
-        if child.name == id:
-          return ctx.toJS(child)
+    if id != CAtomNull:
+      let element = document.getElementsById(id.view(), nameOnly = true)
+      if element != nil:
+        return ctx.toJS(element)
     return JS_UNINITIALIZED
 
   proc all(ctx: JSContext; document: Document): JSValue {.jsfget.} =
@@ -5497,13 +5531,22 @@ proc reflectAttr(element: Element; ctx: JSContext; name: CAtom;
   of satId:
     let root = element.asNode.rootNode as RootNode
     if element.id != satUempty and root != nil:
-      root.removeElementId(element)
+      root.removeElementId(eimtId, element)
     element.id = value.asStr.toAtom()
     if element.id != satUempty and root != nil:
-      root.addElementId(element)
+      root.addElementId(eimtId, element)
   of satName:
+    let root = element.asNode.rootNode as RootNode
+    let nameProp = element.tagType in NamePropElements
+    if nameProp and root != nil:
+      root.removeElementId(eimtName, element)
     let oldName = move(element.name)
+    # Note: we cannot normalize CAtomNull to satUempty here because
+    # document.getElementsByName("") returns elements with an empty name.
     element.name = value.toAtom()
+    if nameProp and element.name != satUempty and element.name != CAtomNull and
+        root != nil:
+      root.addElementId(eimtName, element)
     if (let element = element as HTMLSlotElement; element != nil):
       if oldName != name and (oldName != satUempty or name != CAtomNull) and
           (oldName != CAtomNull or name != satUempty):
