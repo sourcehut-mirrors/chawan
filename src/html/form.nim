@@ -80,7 +80,6 @@ type
   HTMLOptionsCollection = JSRef[HTMLOptionsCollectionObj]
 
   RadioNodeListObj = object of NodeListObj
-    parent: HTMLFormControlsCollection
 
   RadioNodeList = JSRef[RadioNodeListObj]
 
@@ -228,6 +227,9 @@ proc insertionStepsForm(element: Element) {.exportc: "cha_$1".} =
 proc removingStepsForm(element: Element) {.exportc: "cha_$1".} =
   if (let element = element as FormAssociatedElement; element != nil):
     element.resetFormOwner()
+  elif (let form = element as HTMLFormElement; form != nil):
+    for control in form.controls:
+      control.resetFormOwner()
 
 proc movingStepsForm(element: Element) {.exportc: "cha_$1".} =
   let element = element as FormAssociatedElement
@@ -282,7 +284,7 @@ proc reflectAttributeForm(element: Element; name: StaticAtom; value: StrNil)
       area.asElement.reflectTokens(area.relList, satRel, value.asStr)
   else: discard
 
-proc getElementForm(element: Element): HTMLElement {.exportc: "cha_$1".} =
+proc getElementForm(element: HTMLElement): HTMLElement {.exportc: "cha_$1".} =
   let element = element as FormAssociatedElement
   if element != nil:
     return element.form.asHTMLElement
@@ -291,9 +293,9 @@ proc getElementForm(element: Element): HTMLElement {.exportc: "cha_$1".} =
 proc parseFormMethod(s: Str): FormMethod =
   return parseEnumNoCase[FormMethod](s).get(fmGet)
 
-proc getFormMethodAttr(element: Element; name: StaticAtom): Str
+proc getFormMethodAttr(element: HTMLElement; name: StaticAtom): Str
     {.exportc: "cha_$1".} =
-  let s = element.attr(name)
+  let s = element.asElement.attr(name)
   if name == satFormmethod and s == "":
     return str("")
   return parseFormMethod(s).toStr()
@@ -403,14 +405,31 @@ proc isLabelable(element: Element): bool =
   return element != nil and element.inputType != itHidden
 
 # HTMLFormControlsCollection
-proc isRadioNode(this: Collection; node: Node): bool =
-  let this = this as RadioNodeList
-  if not this.parent[].match(this.parent.asCollection, node):
-    return false
-  let element = node as Element
-  let name = this.atoms[0]
-  element.id == name or
-    element.namespaceURI == satNamespaceHTML and element.name == name
+proc populateCollectionForm(this: Collection) {.exportc: "cha_$1".} =
+  let name = this.name
+  case name
+  of cnFormControls, cnRadioNodeList:
+    let root = this.root as HTMLFormElement
+    if root != nil:
+      for control in root.controls:
+        let tagType = control.asHTMLElement.tagType
+        if tagType notin ListedElements:
+          continue
+        let input = control as HTMLInputElement
+        if input != nil and input.inputType == itImage:
+          continue
+        if name == cnRadioNodeList and
+            control.id != this.atoms[0] and control.name != this.atoms[0]:
+          continue
+        this.snapshot.add(control.asNode)
+  of cnOptions, cnSelectedOptions:
+    let root = this.root as HTMLSelectElement
+    if root != nil:
+      for child in root.options:
+        if name == cnOptions or child.selected:
+          this.snapshot.add(child.asNode)
+  else:
+    discard
 
 jsClassDef(HTMLFormControlsCollection):
   jsextends HTMLCollectionDef
@@ -418,12 +437,10 @@ jsClassDef(HTMLFormControlsCollection):
   proc namedItem(ctx: JSContext; this: HTMLFormControlsCollection;
       name: CAtom): JSValue {.jsfunc.} =
     let nodes = jsNew RadioNodeListObj(
-      match: isRadioNode,
       root: this.root,
       invalid: true,
       atoms: newDOMTokenArray(name),
-      parent: this,
-      mode: cmTree
+      name: cnRadioNodeList
     )
     if nodes != nil:
       nodes.asCollectionLike.attach()
@@ -452,16 +469,6 @@ jsClassDef(RadioNodeList):
   jsextends NodeListDef
 
 # HTMLOptionsCollection
-proc isOptionOf(node, select: Node): bool =
-  if node of HTMLOptionElement:
-    let parent = node.parentElement
-    return parent.asNode == select or
-      parent.tagType == ttOptgroup and parent.parentNode.asNode == select
-  return false
-
-proc isOptionOfRoot(this: Collection; node: Node): bool =
-  node.isOptionOf(this.root)
-
 jsClassDef(HTMLOptionsCollection):
   jsextends HTMLCollectionDef
 
@@ -560,7 +567,7 @@ proc setForm*(element: FormAssociatedElement; form: HTMLFormElement) =
     form.controlsTail.next = element
   element.prev = form.controlsTail
   form.controlsTail = element
-  form.asNode.document.invalidateCollections()
+  form.asNode.document.invalidateCollections(cnFormControls, cnRadioNodeList)
 
 proc canSubmitOnClick*(fae: FormAssociatedElement): bool =
   if fae.form == nil:
@@ -904,13 +911,6 @@ proc newFormDataImpl(ctx: JSContext; argv: varargs[JSValueConst]):
       this.entries = constructEntryList(form, submitter)
   ok(this)
 
-proc isFormControl(this: Collection; node: Node): bool =
-  let element = node as FormAssociatedElement
-  if element != nil:
-    if element.asHTMLElement.tagType in ListedElements:
-      return element.form.asNode == this.root
-  return false
-
 jsClassPublicDef(HTMLFormElement):
   jsextends HTMLElementDef
 
@@ -923,19 +923,24 @@ jsClassPublicDef(HTMLFormElement):
 
   proc elements(this: HTMLFormElement): HTMLFormControlsCollection
       {.jsnfget.} =
-    var collection = this.asNode.getLiveCollection(cnElements) as
+    var collection = this.asNode.getLiveCollection(cnFormControls) as
       HTMLFormControlsCollection
     if collection == nil:
       collection = jsNew HTMLFormControlsCollectionObj(
         root: this.asNode,
-        match: isFormControl,
         invalid: true,
-        mode: cmTree,
-        name: cnElements
+        name: cnFormControls
       )
       if collection != nil:
         collection.asCollectionLike.attach()
     collection
+
+  proc names(ctx: JSContext; this: HTMLFormElement): JSPropertyEnumList
+      {.jspropnames.} =
+    let elements = this.elements()
+    if elements == nil:
+      return JSPropertyEnumList() # OOM
+    return ctx.names(elements.asHTMLCollection)
 
   proc getter(ctx: JSContext; this: HTMLFormElement; atom: JSAtom): JSValue
       {.jsgetownprop.} =
@@ -1170,9 +1175,6 @@ proc setSelectedness(select: HTMLSelectElement) =
     if select.displaySize == 1 and prevSelected == nil and firstOption != nil:
       firstOption.selected = true
 
-proc isSelectedOptionOf(this: Collection; node: Node): bool =
-  this.isOptionOfRoot(node) and (node as HTMLOptionElement).selected
-
 jsClassPublicDef(HTMLSelectElement):
   jsextends FormAssociatedElementDef
 
@@ -1186,7 +1188,6 @@ jsClassPublicDef(HTMLSelectElement):
       HTMLOptionsCollection
     if collection == nil:
       collection = jsNew HTMLOptionsCollectionObj(
-        match: isOptionOfRoot,
         root: this.asNode,
         invalid: true,
         name: cnOptions
@@ -1206,6 +1207,13 @@ jsClassPublicDef(HTMLSelectElement):
     let options = this.options()
     if options != nil:
       ctx.setLength(options, n)
+
+  proc names(ctx: JSContext; this: HTMLSelectElement): JSPropertyEnumList
+      {.jspropnames.} =
+    let elements = this.options()
+    if elements == nil:
+      return JSPropertyEnumList() # OOM
+    return ctx.names(elements.asHTMLCollection)
 
   proc getter(ctx: JSContext; this: HTMLSelectElement; u: JSAtom): JSValue
       {.jsgetownprop.} =
@@ -1230,8 +1238,7 @@ jsClassPublicDef(HTMLSelectElement):
       Element(nil)
 
   proc selectedOptions(this: HTMLSelectElement): HTMLCollection {.jsnfget.} =
-    this.asParentNode.getHTMLCollection(isSelectedOptionOf, cmSubtree,
-      cnSelectedOptions)
+    this.asParentNode.getHTMLCollection(cnSelectedOptions)
 
   proc selectedIndex*(this: HTMLSelectElement): int32 {.jsfget.} =
     var u = 0'u32
@@ -1252,7 +1259,7 @@ jsClassPublicDef(HTMLSelectElement):
         it.selected = false
       it.asElement.invalidate(dtChecked)
       inc u
-    this.asNode.document.invalidateCollections()
+    this.asNode.document.invalidateCollections(cnSelectedOptions)
 
   proc value(this: HTMLSelectElement): Str {.jsfget.} =
     for it in this.options:
@@ -1270,7 +1277,7 @@ jsClassPublicDef(HTMLSelectElement):
       else:
         it.selected = false
       it.asElement.invalidate(dtChecked)
-    this.asNode.document.invalidateCollections()
+    this.asNode.document.invalidateCollections(cnSelectedOptions)
 
   proc showPicker(ctx: JSContext; this: HTMLSelectElement): JSValue
       {.jsfunc.} =

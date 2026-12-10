@@ -591,7 +591,8 @@ proc readParams(gen: var JSFuncGenerator; fun: NimNode) =
       inc gen.i
     elif gen.funcParams[gen.i].t.eqIdent("JSRuntime"):
       inc gen.i # special case for finalizers that have a JSRuntime param
-  chaAssert length in 0..255
+  if length notin 0..255:
+    error("too few function parameters (maybe missing this or magic?)")
   gen.length = uint8(length)
 
 template getJSParams(): untyped =

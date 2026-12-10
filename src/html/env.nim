@@ -141,7 +141,7 @@ proc windowPropsGetOwnProperty(ctx: JSContext; desc: ptr JSPropertyDescriptor;
       return -1
     if id == CAtomNull:
       return 0
-    let element = document.getElementsById(id.view(), nameOnly = false)
+    let element = document.getElementsById(id.view(), cnWindowProps)
     if element != nil:
       if desc != nil:
         let element = ctx.toJS(element)
