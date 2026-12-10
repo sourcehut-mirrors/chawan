@@ -905,8 +905,25 @@ proc containsIgnoreCase*(this: DOMTokenArray; a: StaticAtom): bool =
 
 type
   AttrData* = object
-    name*: CAtom ## This is the qualified name.
-    namespace*: CAtom
+    name*: CAtom ## This is the qualified name.  In HTML it's the same as
+                 ## the local name, in XML it's prefix:localName.
+                 ##
+                 ## Note: AttrData is sorted by the qualified name as
+                 ## soon as an element is inserted in the DOM, and it
+                 ## stays this way from that point.
+    namespace*: CAtom ## In HTML, everything uses the "null" namespace
+                      ## (CAtomNull), while XML has a zoo of namespaces.
+                      ## (An empty string namespace (satUempty) does not
+                      ## exist.)
+                      ##
+                      ## So when interfacing with HTML you'll want to use
+                      ## attributes with namespace=CAtomNull and ignore
+                      ## (skip) everything else, which is what the internal
+                      ## setAttr/delAttr procs do.  Somewhat confusingly,
+                      ## this does *not* correspond to DOM's setAttribute/
+                      ## removeAttribute/toggleAttribute, which have
+                      ## totally nonsensical behavior wherein they will
+                      ## set/remove *any* attribute in *any* namespace.
     value*: Str
 
   AttrDataListObj = object
@@ -997,9 +1014,6 @@ proc cmpAttrName(a: AttrData; b: CAtom): int =
 
 proc lowerBound*(this: AttrDataList; name: CAtom): uint32 =
   uint32(this.toOpenArray().lowerBound(name, cmpAttrName))
-
-proc upperBound*(this: AttrDataList; name: CAtom): uint32 =
-  uint32(this.toOpenArray().upperBound(name, cmpAttrName))
 
 proc newAttrDataList*(data: sink AttrData): AttrDataList =
   var p = resizeAttrDataList(nil, 1)

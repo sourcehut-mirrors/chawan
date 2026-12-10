@@ -105,6 +105,19 @@ function testAttribute() {
 		el2.toggleAttribute("a", true);
 		assertEquals(el2.getAttribute("a"), "");
 	}
+	{
+		const el = document.createElement("div");
+		el.setAttributeNS("ns", "id", "a");
+		assertEquals(el.id, "");
+		el.setAttribute("id", "a");
+		/* we actually set the namespaced attr... */
+		assertEquals(el.id, "");
+		el.setAttributeNS(null, "id", "a");
+		/* now there is an id */
+		assertEquals(el.id, "a");
+		/* BTW the prefix for HTML attrs is always empty */
+		assertThrows(() => el.setAttributeNS(null, "a:id", "a"), DOMException);
+	}
 }
 
 function testParentNode() { /* ParentNode mixin */

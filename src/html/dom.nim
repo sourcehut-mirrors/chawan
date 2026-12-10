@@ -696,15 +696,14 @@ proc setAttr(element: Element; ctx: JSContext; name: CAtom;
 proc setAttr*(element: Element; ctx: JSContext; name: StaticAtom;
   value: sink DOMString)
 proc attr*(element: Element; name: StaticAtom): Str
-proc attrb*(element: Element; name: CAtom): bool
 proc attrb*(element: Element; name: StaticAtom): bool
 proc delAttr(element: Element; ctx: JSContext; u: uint32)
 proc delAttr(element: Element; ctx: JSContext; name: CAtom)
 proc elIndex*(this: Element): uint32
 proc ensureStyle*(element: Element)
-proc findAttr(element: Element; name: CAtom): uint32
 proc findAttr*(element: Element; name: StaticAtom): uint32
 proc findAttrNS(element: Element; namespace, localName: CAtom): uint32
+proc findAttrQName(element: Element; qualifiedName: CAtom): uint32
 proc getCachedAttributes(element: Element): NamedNodeMap
 proc getBoundingClientRect(element: Element): DOMRect
 proc getCharset(element: Element): Charset
@@ -4627,7 +4626,8 @@ jsClassRawForward(TreeWalkerDef, "TreeWalker"):
 
 # DOMTokenList
 proc update(this: DOMTokenList; ctx: JSContext; value: sink Str) =
-  this.element.setAttr(ctx, this.name, value.asDOMString)
+  if value != "" or this.element.findAttr(this.name) != uint32.high:
+    this.element.setAttr(ctx, this.name, value.asDOMString)
 
 proc validateDOMTokens(ctx: JSContext; toks: varargs[CAtom]): Opt[void] =
   for tok in toks:
@@ -4768,7 +4768,7 @@ jsClassDef(DOMStringMap):
   proc delete(ctx: JSContext; map: DOMStringMap; name: DOMString): bool {.
       jsfunc.} =
     let name = name.toDataStr()
-    let u = map.target.asElement.findAttr(name)
+    let u = map.target.asElement.findAttrQName(name)
     if u != uint32.high:
       map.target.asElement.delAttr(ctx, u)
     return u != uint32.high
@@ -4776,7 +4776,7 @@ jsClassDef(DOMStringMap):
   proc getter(ctx: JSContext; map: DOMStringMap; name: DOMString): JSValue
       {.jsgetownprop.} =
     let name = name.toDataStr()
-    let u = map.target.asElement.findAttr(name)
+    let u = map.target.asElement.findAttrQName(name)
     if u != uint32.high:
       return ctx.toJS(map.target.attrs[u].value)
     return JS_UNINITIALIZED
@@ -5010,7 +5010,7 @@ jsClassDef(NamedNodeMap):
 
   proc getNamedItem(map: NamedNodeMap; qualifiedName: CAtom): Attr {.
       jsnfunc.} =
-    let u = map.element.findAttr(qualifiedName)
+    let u = map.element.findAttrQName(qualifiedName)
     if u != uint32.high:
       return map.getAttr(u)
     return Attr(nil)
@@ -5107,11 +5107,17 @@ proc normalizeAttrQName(element: Element; qualifiedName: CAtom):
     return qualifiedName.toLowerAscii()
   return qualifiedName
 
-proc findAttr(element: Element; name: CAtom): uint32 =
-  let qualifiedName = element.normalizeAttrQName(name)
-  let n = element.attrs.lowerBound(qualifiedName)
-  if n < element.attrs.len and element.attrs[n].name == qualifiedName:
-    return n
+proc findAttr(element: Element; localName: CAtom): uint32 =
+  # Return the HTML attribute's index or uint32.high.
+  var u = element.attrs.lowerBound(localName)
+  while u < element.attrs.len:
+    # skip attributes with same name but non-null namespace
+    let attr {.cursor.} = element.attrs[u]
+    if attr.name != localName:
+      break
+    if attr.namespace == CAtomNull:
+      return u
+    inc u
   return uint32.high
 
 proc findAttr*(element: Element; name: StaticAtom): uint32 =
@@ -5121,17 +5127,31 @@ proc getAttr*(element: Element; u: uint32): lent Str =
   element.attrs[u].value
 
 proc findAttrNS(element: Element; namespace, localName: CAtom): uint32 =
+  # Return the namespaced attribute's index or uint32.high.
   if namespace == CAtomNull:
-    for u, attr in element.attrs:
-      if attr.namespace == CAtomNull and attr.name == localName:
-        return u
-  else:
-    # Potentially slow path, since we don't store namespace prefixes
-    # separately.  Still preferable to wasting memory on XML brain damage.
-    for u, attr in element.attrs:
-      if attr.namespace == namespace and attr.name.matchesLocalName(localName):
-        return u
+    # HTML fast path (the local name is the same as the qualified name)
+    return element.findAttr(localName)
+  # Slow path, since we don't store namespace prefixes separately.
+  # Still preferable to wasting memory on XML brain damage.
+  for u, attr in element.attrs:
+    if attr.namespace == namespace and attr.name.matchesLocalName(localName):
+      return u
   return uint32.high
+
+proc findAttrQName(element: Element; qualifiedName: CAtom): uint32 =
+  # Return the first attribute's index whose the name `qualifiedName'
+  # or uint32.high.
+  # Use this if the spec instructs you to look up an attribute "by name".
+  #
+  # In general, this implies legacy nonsense that breaks down in
+  # the presence of namespaces.  In particular, it must be avoided
+  # when dealing with HTML attributes; for those, use `findAttr(name)'
+  # instead.
+  let name = element.normalizeAttrQName(qualifiedName)
+  let u = element.attrs.lowerBound(name)
+  if u < element.attrs.len and element.attrs[u].name == name:
+    return u
+  uint32.high
 
 proc getAccessor(element: Element; magic: StaticAtom): ElementAccessor =
   var it = element.accessorsHead
@@ -5150,8 +5170,16 @@ proc addAccessor(element: Element; accessor: ElementAccessor;
 proc getCachedAttributes(element: Element): NamedNodeMap =
   element.getAccessor(satAttributes) as NamedNodeMap
 
-proc attr*(element: Element; s: CAtom): Str =
-  let u = element.findAttr(s)
+proc attrb*(element: Element; name: CAtom): bool =
+  #TODO we should be using findAttr(name) here, but since we
+  # have no CSS namespace support yet, that would make inline MathML & co.
+  # unaccessible from CSS.  So until that's implemented this will have
+  # to do.
+  element.findAttrQName(name) != uint32.high
+
+proc attr*(element: Element; name: CAtom): Str =
+  #TODO see above
+  let u = element.findAttrQName(name)
   if u != uint32.high:
     return element.attrs[u].value
   str("")
@@ -5183,7 +5211,7 @@ proc attrdgz(element: Element; name: StaticAtom): Opt[float64] =
   ok(d)
 
 proc attrb*(element: Element; name: StaticAtom): bool =
-  return element.attrb(name.view())
+  element.findAttr(name.view()) != uint32.high
 
 proc nextDisplayedElement(element: Element): Element =
   var node = element.asNode.nextDescendant(Node(nil))
@@ -5716,7 +5744,8 @@ proc movingSteps(element: Element; isSubtreeRoot: bool;
 
 proc delAttr(element: Element; ctx: JSContext; u: uint32) =
   var name = element.attrs[u].name
-  if element.attrs[u].namespace != CAtomNull:
+  let hasNamespace = element.attrs[u].namespace != CAtomNull
+  if hasNamespace:
     let i = name.find(':')
     if i >= 0:
       name = name.substr(i)
@@ -5744,35 +5773,83 @@ proc delAttr(element: Element; ctx: JSContext; u: uint32) =
       attr.dataIdx = 0
       map.attrlist.del(j) # ordering does not matter
   element.attrs.delete(u) # ordering matters
-  element.reflectAttr(ctx, name, str(nil), oldValue.toStrNil())
+  if not hasNamespace:
+    element.reflectAttr(ctx, name, str(nil), oldValue.toStrNil())
 
 proc delAttr(element: Element; ctx: JSContext; name: CAtom) =
   let u = element.findAttr(name)
   if u != uint32.high:
     element.delAttr(ctx, u)
 
-proc setAttr(element: Element; ctx: JSContext; name: CAtom;
+proc setAttrImpl(element: Element; ctx: JSContext; namespace, name: CAtom;
     value: sink DOMString) =
-  var u = element.attrs.upperBound(name)
-  if u > 0 and element.attrs[u - 1].name == name:
-    dec u
-    let oldValue = move(element.attrs[u].value)
+  # `name' is the qualified name.  `namespace' is either the namespace, or
+  # satUempty if any namespace is accepted (validateOrExtract normalizes
+  # satUempty to CAtomNull so this is fine).
+  # The idea here is to handle "set an attribute by name" by passing a
+  # satUempty namespace, and handle HTML by passing CAtomNull.
+  # For details, see the AttrData definition in html/catom.nim.
+  var oldValue = str(nil)
+  var u = 0'u32
+  var found = false
+  var hasNamespace = false
+  if namespace == CAtomNull:
+    u = element.attrs.lowerBound(name)
+    while u < element.attrs.len:
+      let attr {.cursor.} = element.attrs[u]
+      if attr.name != name:
+        break
+      if attr.namespace == CAtomNull:
+        found = true
+        break
+      inc u
+  elif namespace == satUempty:
+    u = element.attrs.lowerBound(name)
+    if u < element.attrs.len:
+      let attr {.cursor.} = element.attrs[u]
+      if attr.name == name:
+        hasNamespace = attr.namespace != CAtomNull
+        found = true
+  else: # slow path for XML
+    var localName = name
+    let i = localName.find(':')
+    if i >= 0:
+      localName = localName.substr(i + 1)
+    u = element.findAttrNS(namespace, localName)
+    hasNamespace = true
+    if u != uint32.high:
+      found = true
+    else:
+      u = element.attrs.lowerBound(name)
+      while u < element.attrs.len and element.attrs[u].name == name:
+        inc u
+  if found:
+    oldValue = move(element.attrs[u].value).toStrNil()
     element.asNode.queueMutationRecord(ctx, mrtAttributes, name,
-      CAtomNull, oldValue.toStrNil(), [], [], Node(nil),
-      Node(nil))
+      CAtomNull, oldValue, [], [], Node(nil), Node(nil))
     element.attrs[u].value = value.asStr
-    element.reflectAttr(ctx, element.attrs[u], oldValue.toStrNil)
   else:
     element.asNode.queueMutationRecord(ctx, mrtAttributes, name,
       CAtomNull, str(nil), [], [], Node(nil), Node(nil))
-    element.attrs.insert(AttrData(name: name, value: value.asStr), u)
+    element.attrs.insert(AttrData(
+      namespace: namespace,
+      name: name,
+      value: value.asStr
+    ), u)
+    if namespace == satUempty:
+      element.attrs[u].namespace = CAtomNull
     let map = element.getCachedAttributes()
     if map != nil:
       # adjust invalidated indices
       for k, attr in map.attrlist.mypairs:
         if attr.dataIdx >= u:
           inc attr.dataIdx
-    element.reflectAttr(ctx, element.attrs[u], str(nil))
+  if not hasNamespace:
+    element.reflectAttr(ctx, element.attrs[u], oldValue)
+
+proc setAttr(element: Element; ctx: JSContext; name: CAtom;
+    value: sink DOMString) =
+  element.setAttrImpl(ctx, CAtomNull, name, value)
 
 proc setAttr*(element: Element; ctx: JSContext; name: StaticAtom;
     value: sink DOMString) =
@@ -5783,31 +5860,7 @@ proc setAttrNS(element: Element; ctx: JSContext; namespace: CAtomNullable;
   var namespace = CAtom(namespace)
   var localName = qualifiedName
   ?ctx.validateAndExtract(namespace, localName, nvAttribute)
-  var u = element.findAttrNS(namespace, localName)
-  if u != uint32.high:
-    let old = move(element.attrs[u].value)
-    element.asNode.queueMutationRecord(ctx, mrtAttributes, localName,
-      namespace, old.toStrNil(), [], [], Node(nil), Node(nil))
-    element.attrs[u].value = value.asStr
-    #TODO only if namespace is null
-    element.reflectAttr(ctx, element.attrs[u], old.toStrNil())
-  else:
-    element.asNode.queueMutationRecord(ctx, mrtAttributes, localName,
-      namespace, str(nil), [], [], Node(nil), Node(nil))
-    u = element.attrs.upperBound(qualifiedName)
-    element.attrs.insert(AttrData(
-      namespace: namespace,
-      name: qualifiedName,
-      value: value.asStr
-    ), u)
-    let map = element.getCachedAttributes()
-    if map != nil:
-      # adjust invalidated indices
-      for k, attr in map.attrlist.mypairs:
-        if attr.dataIdx >= u:
-          inc attr.dataIdx
-    #TODO only if namespace is null
-    element.reflectAttr(ctx, element.attrs[u], str(nil))
+  element.setAttrImpl(ctx, namespace, qualifiedName, value)
   ok()
 
 proc sinkAttrs*(element: Element; ctx: JSContext; attrs: sink AttrDataList) =
@@ -5819,7 +5872,7 @@ proc addAttrsIfMissing*(element: Element; ctx: JSContext;
     attrs: AttrDataList) =
   for attr in attrs:
     # not optimal, but used very rarely so it's fine
-    if not element.attrb(attr.name):
+    if element.findAttr(attr.name) == uint32.high:
       element.setAttr(ctx, attr.name, attr.value.asDOMString)
 
 proc hint*(element: Element): bool =
@@ -5969,8 +6022,8 @@ jsClassPublicDef(Element):
         element.addAccessor(map.asElementAccessor, satAttributes)
     map
 
-  proc attrb*(element: Element; name: CAtom): bool {.jsfunc: "hasAttribute".} =
-    element.findAttr(name) != uint32.high
+  proc hasAttribute(element: Element; name: CAtom): bool {.jsfunc.} =
+    element.findAttrQName(name) != uint32.high
 
   proc hasAttributeNS(element: Element; namespace: CAtomNullable;
       localName: CAtom): bool {.jsfunc.} =
@@ -5985,7 +6038,7 @@ jsClassPublicDef(Element):
 
   proc getAttribute(ctx: JSContext; element: Element;
       qualifiedName: CAtom): JSValue {.jsfunc.} =
-    let u = element.findAttr(qualifiedName)
+    let u = element.findAttrQName(qualifiedName)
     if u != uint32.high:
       return ctx.toJS(element.attrs[u].value)
     return JS_NULL
@@ -6200,7 +6253,7 @@ jsClassPublicDef(Element):
       qualifiedName.toAtomLower()
     else:
       qualifiedName.toAtom()
-    element.setAttr(ctx, qualifiedName, value)
+    element.setAttrImpl(ctx, satUempty.view(), qualifiedName, value)
     ok()
 
   proc setAttributeNS(ctx: JSContext; element: Element;
@@ -6210,7 +6263,9 @@ jsClassPublicDef(Element):
 
   proc removeAttribute(ctx: JSContext; element: Element;
       qualifiedName: CAtom) {.jsfunc.} =
-    element.delAttr(ctx, qualifiedName)
+    let u = element.findAttrQName(qualifiedName)
+    if u != uint32.high:
+      element.delAttr(ctx, u)
 
   proc removeAttributeNS(ctx: JSContext; element: Element;
       namespace: CAtomNullable; localName: CAtom) {.jsfunc.} =
@@ -6221,11 +6276,10 @@ jsClassPublicDef(Element):
   proc toggleAttribute(ctx: JSContext; element: Element; qualifiedName: CAtom;
       force = obNone): Opt[bool] {.jsfunc.} =
     ?ctx.validateAttrName(qualifiedName.toStr().toOpenArray())
-    let qualifiedName = element.normalizeAttrQName(qualifiedName)
-    let u = element.findAttr(qualifiedName)
+    let u = element.findAttrQName(qualifiedName)
     if u == uint32.high:
       if force in {obNone, obTrue}:
-        element.setAttr(ctx, qualifiedName, domStr(""))
+        element.setAttrImpl(ctx, satUempty.view(), qualifiedName, domStr(""))
         return ok(true)
       return ok(false)
     if force in {obNone, obFalse}:
@@ -7389,7 +7443,7 @@ proc clickSummary*(this: HTMLElement; ctx: JSContext) =
     if root != nil:
       parent = root.host
   if parent.tagType == ttDetails:
-    let u = parent.findAttr(satOpen)
+    let u = parent.findAttr(satOpen.view())
     if u == uint32.high:
       parent.setAttr(ctx, satOpen, domStr(""))
     else:
