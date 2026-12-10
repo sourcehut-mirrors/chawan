@@ -483,6 +483,33 @@ proc testSink() =
   ctx.free()
   rt.free()
 
+type
+  CursorTestRef = ref object
+    n: int
+
+  CursorTest = JSRef[CursorTestObj]
+
+  CursorTestObj = object
+    x {.cursor.}: CursorTestRef
+
+jsClassDef(CursorTest):
+  discard
+
+proc testCursor() =
+  let rt = newGlobalJSRuntime()
+  let ctx = rt.newJSContext()
+  ?ctx.registerClass(CursorTestDef)
+  block:
+    let x = CursorTestRef(n: 1)
+    block:
+      let obj = jsNew CursorTestObj()
+      obj.x = x
+    let y = CursorTestRef(n: 2)
+    check x.n == 1
+    check y.n == 2
+  ctx.free()
+  rt.free()
+
 proc main() =
   testHelloWorld()
   testErrorHandling()
@@ -503,5 +530,6 @@ proc main() =
   testSeq()
   testTuple()
   testSink()
+  testCursor()
 
 main()

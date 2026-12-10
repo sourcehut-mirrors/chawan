@@ -349,6 +349,10 @@ uninstall:
 	for f in $(manpages1); do rm -f "$(DESTDIR)$(MANPREFIX1)/$$f"; done
 
 test_flags = --verbosity:0 -d:test -t:-DDUMP_LEAKS=1
+ifeq ($(TEST_ASAN),1)
+test_flags += -d:useMalloc -t:-fsanitize=address -t:-D__SANITIZE_ADDRESS__
+test_flags += -l:-fsanitize=address
+endif
 
 test/net/run: src/io/chafile.nim src/utils/opt.nim src/utils/twtstr.nim
 

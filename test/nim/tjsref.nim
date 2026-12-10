@@ -80,6 +80,18 @@ proc testWeak() =
     JS_RunGC(globalRuntime)
     # now weak is cleared
     check obj3.b[] == nil
+  block:
+    # own weak unset in finalizer
+    let obj = jsNew TestCycleObj()
+    obj.b = obj.toWeak()
+  block:
+    # own weak unset in finalizer (cycle collection)
+    let obj1 = jsNew TestCycleObj()
+    let obj2 = jsNew TestCycleObj()
+    obj1.a = obj2
+    obj2.a = obj1
+    obj1.b = obj1.toWeak()
+    obj2.b = obj2.toWeak()
 
 proc main() =
   let rt = newGlobalJSRuntime()

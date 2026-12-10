@@ -1210,6 +1210,14 @@ proc jsClassTypeRecurse(markList, finList, recList: NimNode) =
       for i in 0 ..< it.len - 2:
         var varNode = it[i]
         if varNode.kind == nnkPragmaExpr:
+          if varNode[1].kind == nnkPragma:
+            var cursor = false
+            for ident in varNode[1]:
+              if ident.eqIdent("cursor"):
+                cursor = true
+                break
+            if cursor:
+              continue
           varNode = varNode[0]
         if varNode.kind == nnkPostfix:
           varNode = varNode[1]
