@@ -65,7 +65,7 @@ type
     outputId: int
     redirectNum: int
     finish: FetchFinish
-    opaque*: RootRef
+    opaque: RootRef
     request: Request
 
   LoaderCommand* = enum
@@ -108,13 +108,11 @@ type
   ResponseFlag* = enum
     rfAborted, rfBodyUsed, rfResumed
 
-  ResponseFinish* = proc(response: Response; success: bool) {.
+  ResponseFinish = proc(response: Response; opaque: RootRef; success: bool) {.
     nimcall, raises: [].}
 
-  ResponseRead* = proc(response: Response) {.nimcall, raises: [].}
-
-  ResponseMark* = proc(rt: JSRuntime; opaque: RootRef; markFunc: JS_MarkFunc)
-    {.nimcall, raises: [].}
+  ResponseRead = proc(response: Response; opaque: RootRef) {.
+    nimcall, raises: [].}
 
   Response* = JSRef[ResponseObj]
 
@@ -128,15 +126,14 @@ type
     onRead*: ResponseRead
     onFinish*: ResponseFinish
     outputId*: int
-    opaque*: RootRef
-    markOpaque*: ResponseMark
 
-  OngoingData* {.final.} = ref object of LoaderData
-    response*: Response
+  OngoingData {.final.} = ref object of LoaderData
+    response: Response
+    opaque: RootRef
 
-  TextResult* = object
-    isOk*: bool
-    get*: string
+  TextResult = object
+    isOk: bool
+    get: string
 
   BlobOpaque* = ref object of RootObj
     buf: Growbuf
@@ -223,6 +220,10 @@ proc resume*(loader: FileLoader; response: Response) =
   loader.resume(response.outputId)
   response.flags.incl(rfResumed)
 
+proc resume*(loader: FileLoader; response: Response; opaque: RootRef) =
+  OngoingData(loader.map[response.stream.fd]).opaque = opaque
+  loader.resume(response)
+
 proc close*(loader: FileLoader; response: Response) =
   response.flags.incl(rfBodyUsed)
   if response.stream != nil:
@@ -237,8 +238,8 @@ proc close*(loader: FileLoader; response: Response) =
 
 const BufferSize = 4096
 
-proc onReadBlob(response: Response) =
-  let opaque = BlobOpaque(response.opaque)
+proc onReadBlob(response: Response; opaque: RootRef) =
+  let opaque = BlobOpaque(opaque)
   while true:
     let olen = opaque.buf.len
     opaque.buf.setLenUninit(olen + BufferSize)
@@ -249,30 +250,27 @@ proc onReadBlob(response: Response) =
       break
     opaque.buf.setLen(olen + n)
 
-proc onFinishGrowbuf*(response: Response): Growbuf =
-  let opaque = BlobOpaque(response.opaque)
+proc takeBuf*(opaque: BlobOpaque): Growbuf =
   move(opaque.buf)
 
-proc onFinishBlob*(response: Response): Blob =
+proc onFinishBlob*(response: Response; opaque: BlobOpaque): Blob =
   #TODO blob should be managed by loader
-  var buf = response.onFinishGrowbuf()
+  var buf = opaque.takeBuf()
   let len = buf.len
   let p = movePtr(buf)
   newBlob(p, len, response.getContentType(), deallocGrowbuf)
 
 proc blob*(loader: FileLoader; response: Response; opaque: BlobOpaque) =
-  response.opaque = opaque
   if response.bodyUsed:
-    response[].onFinish(response, false)
+    response[].onFinish(response, opaque, false)
     return
   if response.stream == nil:
     response.flags.incl(rfBodyUsed)
-    response[].onFinish(response, true)
+    response[].onFinish(response, opaque, true)
     return
-  opaque.buf = initGrowbuf()
   response.onRead = onReadBlob
   response.flags.incl(rfBodyUsed)
-  loader.resume(response)
+  loader.resume(response, opaque)
 
 proc jsFinish0(opaque: JSBlobOpaque; val: JSValue) =
   let ctx = move(opaque.ctx)
@@ -288,19 +286,14 @@ proc jsFinish0(opaque: JSBlobOpaque; val: JSValue) =
     discard ctx.p.enqueueRejection(reject)
   JS_GetRuntime(ctx.p).runMicrotasks()
 
-proc jsBlobFinish(response: Response; success: bool) =
-  let opaque = JSBlobOpaque(response.opaque)
+proc jsBlobFinish(response: Response; opaque: RootRef; success: bool) =
+  let opaque = JSBlobOpaque(opaque)
   let val = if success:
-    let blob = response.onFinishBlob()
+    let blob = response.onFinishBlob(opaque)
     opaque.ctx.p.toJSNew(blob)
   else:
     JS_ThrowTypeError(opaque.ctx.p, "error reading response body")
   jsFinish0(opaque, val)
-
-proc markJSBlob(rt: JSRuntime; opaque: RootRef; markFunc: JS_MarkFunc) =
-  let opaque {.cursor.} = JSBlobOpaque(opaque)
-  JS_MarkValue(rt, opaque.resolve, markFunc)
-  JS_MarkValue(rt, opaque.reject, markFunc)
 
 proc blob0(ctx: JSContext; response: Response; finish: ResponseFinish):
     JSValue =
@@ -312,25 +305,24 @@ proc blob0(ctx: JSContext; response: Response; finish: ResponseFinish):
     resolve: move(resolve),
     reject: move(reject)
   )
-  response.markOpaque = markJSBlob
   response.onFinish = finish
   let loader = ctx.getLoader()
   loader.blob(response, opaque)
   res.toJSValue()
 
-proc onFinishText(response: Response; success: bool) =
-  let opaque = JSBlobOpaque(response.opaque)
+proc onFinishText(response: Response; opaque: RootRef; success: bool) =
+  let opaque = JSBlobOpaque(opaque)
   let val = if success:
-    let arr = response.onFinishGrowbuf()
+    let arr = opaque.takeBuf()
     opaque.ctx.p.toJS(arr.toStr().toValidUTF8())
   else:
     JS_ThrowTypeError(opaque.ctx.p, "error reading response body")
   jsFinish0(opaque, val)
 
-proc onFinishJSON(response: Response; success: bool) =
-  let opaque = JSBlobOpaque(response.opaque)
+proc onFinishJSON(response: Response; opaque: RootRef; success: bool) =
+  let opaque = JSBlobOpaque(opaque)
   let val = if success:
-    let arr = response.onFinishGrowbuf()
+    let arr = opaque.takeBuf()
     let s = arr.toStr().toValidUTF8()
     JS_ParseJSON(opaque.ctx.p, s.toCStringConst, csize_t(s.len),
       "<input>".toCStringConst)
@@ -338,10 +330,10 @@ proc onFinishJSON(response: Response; success: bool) =
     JS_ThrowTypeError(opaque.ctx.p, "error reading response body")
   jsFinish0(opaque, val)
 
-proc onFinishArrayBuffer(response: Response; success: bool) =
-  let opaque = JSBlobOpaque(response.opaque)
+proc onFinishArrayBuffer(response: Response; opaque: RootRef; success: bool) =
+  let opaque = JSBlobOpaque(opaque)
   let val = if success:
-    let buf = response.onFinishGrowbuf()
+    let buf = opaque.takeBuf()
     opaque.ctx.p.newArrayBuffer(buf.toOpenArray())
   else:
     JS_ThrowTypeError(opaque.ctx.p, "error reading response body")
@@ -351,10 +343,6 @@ jsClassDef(Response):
   jsget Response, responseType, "type"
   jsget Response, status
   jsget Response, headers
-
-  proc mark(rt: JSRuntime; this: Response; fun: JS_MarkFunc) {.jsmark.} =
-    if this.markOpaque != nil:
-      this[].markOpaque(rt, this.opaque, fun)
 
   proc newResponse*(ctx: JSContext; body = JS_UNDEFINED.vc;
       init = JS_UNDEFINED.vc): Opt[Response] {.jsctor.} =
@@ -501,11 +489,7 @@ proc unset*(loader: FileLoader; fd: cint) =
   let data = loader.map[fd]
   if data != nil and data of LoaderData:
     dec loader.mapFds
-  let old = move(loader.map[fd])
-  if old of OngoingData:
-    OngoingData(old).response.opaque = nil
-  elif old of ConnectData:
-    ConnectData(old).opaque = nil
+  loader.map[fd] = nil
 
 proc unset*(loader: FileLoader; data: MapData) =
   let fd = data.stream.fd
@@ -683,26 +667,20 @@ proc onConnected(loader: FileLoader; connectData: ConnectData) =
     loader.unset(connectData)
     finish(opaque, Response(nil))
 
-proc onRead*(loader: FileLoader; response: Response) =
-  response[].onRead(response)
-  if response.stream.isend:
-    if response.onFinish != nil:
-      response[].onFinish(response, true)
-    response.onFinish = nil
-    loader.close(response)
-
 proc onRead*(loader: FileLoader; fd: int) =
   let data = loader.map[fd]
   if data of ConnectData:
     loader.onConnected(ConnectData(data))
   else:
-    loader.onRead(OngoingData(data).response)
-
-proc onError*(loader: FileLoader; response: Response) =
-  if response.onFinish != nil:
-    response[].onFinish(response, true)
-  response.onFinish = nil
-  loader.close(response)
+    let data = OngoingData(data)
+    let response = data.response
+    let opaque = data.opaque
+    response[].onRead(response, opaque)
+    if response.stream.isend:
+      if response.onFinish != nil:
+        response[].onFinish(response, opaque, true)
+      response.onFinish = nil
+      loader.close(response)
 
 proc onError*(loader: FileLoader; fd: int): bool =
   let data = loader.map[fd]
@@ -710,7 +688,13 @@ proc onError*(loader: FileLoader; fd: int): bool =
     # probably shouldn't happen. TODO
     return false
   else:
-    loader.onError(OngoingData(data).response)
+    let data = OngoingData(data)
+    let response = data.response
+    if response.onFinish != nil:
+      let opaque = data.opaque
+      response[].onFinish(response, opaque, true)
+    response.onFinish = nil
+    loader.close(response)
     return true
 
 # Note: this blocks until headers are received.

@@ -1116,13 +1116,13 @@ type
     i: int
     parseEnv: ParseSheetEnv
 
-proc onFinishCSSText(response: Response; success: bool) =
-  let env = LoadSheetEnv(response.opaque)
+proc onFinishCSSText(response: Response; opaque: RootRef; success: bool) =
+  let env = LoadSheetEnv(opaque)
   let window = env.window
   let this = env.this
   let finish = env.finish
   if success:
-    let buf = response.onFinishGrowbuf()
+    let buf = env.takeBuf()
     let charset = env.charset
     let s = buf.toStr().cssDecode(charset)
     window.parseStylesheet(this, s, env.url, charset, env.layer, finish,
@@ -7273,14 +7273,14 @@ type ToBlobEnv {.final.} = ref object of BlobOpaque
   this: HTMLCanvasElement
   url: URL
 
-proc onFinishToBlob(response: Response; success: bool) =
-  let env = ToBlobEnv(response.opaque)
+proc onFinishToBlob(response: Response; opaque: RootRef; success: bool) =
+  let env = ToBlobEnv(opaque)
   let ctx = move(env.ctx)
   let callback = move(env.callback)
   let this = env.this
   if not success:
     return
-  let blob = response.onFinishBlob()
+  let blob = response.onFinishBlob(env)
   let jsBlob = trace(ctx.p.toJSNew(blob))
   if JS_IsException(jsBlob.vc):
     return
@@ -7773,8 +7773,8 @@ type
     onComplete: OnCompleteProc
     options: ScriptOptions
 
-proc onFinishFetchModule(response: Response; success: bool) =
-  let env = FetchModuleEnv(response.opaque)
+proc onFinishFetchModule(response: Response; opaque: RootRef; success: bool) =
+  let env = FetchModuleEnv(opaque)
   let url = env.url
   let window = env.window
   let settings = env.settings
@@ -7788,7 +7788,7 @@ proc onFinishFetchModule(response: Response; success: bool) =
     settings.moduleMap.put(url, moduleType, res)
     element.onComplete(res)
   elif contentType.isJavaScriptType():
-    let source = response.onFinishGrowbuf().toStr().toValidUTF8()
+    let source = env.takeBuf().toStr().toValidUTF8()
     let res = ctx.newJSModuleScript(source, url, env.options, settings)
     #TODO can't we just return null from newJSModuleScript?
     if JS_IsException(res.script.record.vc):

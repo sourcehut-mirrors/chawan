@@ -152,9 +152,9 @@ type XHROpaque {.final.} = ref object of RootObj
   window: Window
   len: int64
 
-proc onReadXHR(response: Response) =
+proc onReadXHR(response: Response; opaque: RootRef) =
   const BufferSize = 4096
-  let opaque = XHROpaque(response.opaque)
+  let opaque = XHROpaque(opaque)
   let this = opaque.this
   let window = opaque.window
   while true:
@@ -171,8 +171,8 @@ proc onReadXHR(response: Response) =
   window.fireProgressEvent(this.asEventTarget, satProgress,
     int64(this.received.len), opaque.len)
 
-proc onFinishXHR(response: Response; success: bool) =
-  let opaque = XHROpaque(response.opaque)
+proc onFinishXHR(response: Response; opaque: RootRef; success: bool) =
+  let opaque = XHROpaque(opaque)
   let this = move(opaque.this)
   let window = move(opaque.window)
   if success:
@@ -208,10 +208,9 @@ proc sendAsync(opaque: RootRef; response: Response) =
   if this.readyState != xhrsHeadersReceived:
     return
   env.len = max(response.getContentLength(), 0)
-  response.opaque = env
   response.onRead = onReadXHR
   response.onFinish = onFinishXHR
-  window.loader.resume(response)
+  window.loader.resume(response, env)
   #TODO timeout
 
 proc getCharset(this: XMLHttpRequest): Charset =
@@ -387,8 +386,8 @@ jsClassDef(XMLHttpRequest):
           window.loader.close(response)
           #TODO report timing
           let len = max(response.getContentLength(), 0)
-          response.opaque = XHROpaque(this: this, window: window, len: len)
-          response.onFinishXHR(true)
+          let opaque = XHROpaque(this: this, window: window, len: len)
+          response.onFinishXHR(opaque, true)
           return ok()
       let res = window.handleErrors(this, ctx)
       this.response = makeNetworkError()

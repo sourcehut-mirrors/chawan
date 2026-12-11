@@ -201,9 +201,9 @@ type CookieStreamOpaque {.final.} = ref object of RootObj
   pager: Pager
   buffer: Growbuf
 
-proc onReadCookieStream(response: Response) =
+proc onReadCookieStream(response: Response; opaque: RootRef) =
   const BufferSize = 4096
-  let opaque = CookieStreamOpaque(response.opaque)
+  let opaque = CookieStreamOpaque(opaque)
   let pager = opaque.pager
   while true:
     let olen = opaque.buffer.len
@@ -241,8 +241,8 @@ proc onReadCookieStream(response: Response) =
   if i > 0:
     opaque.buffer.delete(0 ..< i)
 
-proc onFinishCookieStream(response: Response; success: bool) =
-  let pager = CookieStreamOpaque(response.opaque).pager
+proc onFinishCookieStream(response: Response; opaque: RootRef; success: bool) =
+  let pager = CookieStreamOpaque(opaque).pager
   pager.alert(str("Error: cookie stream broken"))
 
 proc initCookieStream(opaque: RootRef; response: Response) =
@@ -253,10 +253,9 @@ proc initCookieStream(opaque: RootRef; response: Response) =
   # ugly hack, so that the cookie stream does not keep headless
   # instances running
   dec pager.loader.mapFds
-  response.opaque = opaque
   response.onRead = onReadCookieStream
   response.onFinish = onFinishCookieStream
-  pager.loader.resume(response)
+  pager.loader.resume(response, opaque)
 
 proc loadMailcap(pager: Pager; mailcap: var Mailcap; path: Str) =
   let res = mailcap.parseMailcap(path)
@@ -400,6 +399,8 @@ proc cleanup(pager: Pager) =
   pager.timeouts = nil
   # break up cycles
   for it in pager.loader.data:
+    # note: we do not mark connection handle environments, so depending on
+    # the Window finalizer to do this for us would be unsound
     pager.loader.unset(it)
   for hist in pager.lineHist.myitems:
     if hist != nil:

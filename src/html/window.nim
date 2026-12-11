@@ -1001,8 +1001,6 @@ jsClassDef(Window):
     if window.history != nil:
       window.history.clear()
     window.settings.moduleMap.clear(rt)
-    for data in window.loader.data:
-      window.loader.unset(data)
 
   proc mark(rt: JSRuntime; window: Window; markFunc: JS_MarkFunc) {.jsmark.} =
     rt.mark(window.settings.moduleMap, markFunc)

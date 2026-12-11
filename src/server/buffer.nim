@@ -1807,7 +1807,11 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
     bc.document.applyUserSheets(bc.config.userStyle)
     bc.document.sheetTitle = bc.config.authorStyleTitle
     bc.runBuffer()
-  # break up cycles
+    # break up cycles
+    for it in loader.data:
+      # note: we do not mark connection handle environments, so depending
+      # on the Window finalizer to do this for us would be unsound
+      loader.unset(it)
   deinitCAtomFactory()
   let rt = JS_GetRuntime(ctx)
   ctx.free()
