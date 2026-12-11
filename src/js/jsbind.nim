@@ -1165,6 +1165,17 @@ template jsget*(typ, field, funcName: untyped) =
     else:
       return ctx.toJS(cast[ptr typ.T](arg_0).field)
 
+template jsmget*(typ, field, funcName: untyped) =
+  proc funcName(ctx: JSContext; this: JSValueConst; magic: cint): JSValue
+      {.cdecl.} =
+    var arg_0 {.noinit.}: pointer
+    if ctx.fromJSThis(this, classDef.id, arg_0) == fjErr:
+      return JS_EXCEPTION
+    when cast[ptr typ.T](arg0).field is JSValue:
+      return JS_DupValue(ctx, cast[ptr typ.T](arg0).field)
+    else:
+      return ctx.toJS(cast[ptr typ.T](arg_0).field)
+
 template jsufget*(typ, field, funcName: untyped) =
   jsget(typ, field, funcName) # only differs in the macro
 
@@ -1292,6 +1303,8 @@ proc setSet(map: var GetSetMap; name: string; set: NimNode;
     if flag != bffNone and other.flag != flag:
       chaAssert other.flag == bffNone
       other.flag = flag
+    if other.magic == nil:
+      other.magic = magic
     chaAssert other.magic == magic
   else:
     map.put(GetSet(s: name, set: set, flag: flag, magic: magic))
@@ -1479,6 +1492,15 @@ proc jsClassRecurse(stmts, body: NimNode; info: var RegistryInfo) =
         for i in countdown(child.len - 1, 3):
           expectKind child[i], nnkStrLit
           info.getset.setGet(child[i].strVal, id, bffUnforgeable, nil)
+          child.del(i)
+        child.add(id)
+      elif child[0].strVal == "jsmget":
+        if child.len < 4:
+          child.add(newStrLitNode(child[2].strVal))
+        let id = ident($bfGetter & '_' & $child[1] & '_' & child[3].strVal)
+        for i in countdown(child.len - 1, 3):
+          expectKind child[i], nnkStrLit
+          info.getset.setGet(child[i].strVal, id, bffMagic, nil)
           child.del(i)
         child.add(id)
     of nnkStmtList:

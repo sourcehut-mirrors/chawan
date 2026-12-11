@@ -5980,8 +5980,10 @@ jsClassPublicDef(Element):
 
   jsget Element, namespaceURI
   jsget Element, localName
-  jsget Element, id
+  jsmget Element, id
   jsget Element, tagName
+  #TODO slot should be unscopable
+  jsmget Element, slot
 
   proc getClassList(this: Element): DOMTokenList {.jsnfget: "classList".} =
     this.getDOMTokenList(this.classList, satClass)
@@ -6312,10 +6314,6 @@ jsClassPublicDef(Element):
     element.delAttr(ctx, u)
     return ctx.toJS(attr)
 
-  proc setId(ctx: JSContext; element: Element; id: sink DOMString) {.
-      jsfset: "id".} =
-    element.setAttr(ctx, satId, id)
-
   proc focus*(element: Element) {.jsfunc.} =
     let document = element.asNode.document
     let window = document.window
@@ -6406,9 +6404,8 @@ jsClassPublicDef(Element):
       jsfset: "style".} =
     element.setAttr(ctx, satStyle, s.asDOMString)
 
-  #TODO slot should be unscopable
   proc attr*(element: Element; name: StaticAtom): Str {.
-      jsmfget("className", satClass), jsmfget("slot", satSlot).} =
+      jsmfget("className", satClass).} =
     let u = element.findAttr(name)
     if u != uint32.high:
       return element.getAttr(u)
@@ -6417,7 +6414,7 @@ jsClassPublicDef(Element):
 
   proc setAttrMagic(ctx: JSContext; element: Element; magic: StaticAtom;
       name: sink DOMString) {.jsmfset("className", satClass),
-      jsmfset("slot", satSlot).} =
+      jsmfset("slot", satSlot), jsmfset("id", satId).} =
     element.setAttr(ctx, magic, name)
 
   proc innerText(ctx: JSContext; this: Element): JSValue {.jsfget,
