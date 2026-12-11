@@ -1728,6 +1728,7 @@ proc runBuffer(bc: BufferContext) =
           bc.window.console.error(initStrM("Exception in task from source ",
             task.source, ": ", task.ctx.getExceptionMsg()))
         rt.runMicrotasks()
+      bc.window.jsctx.logPromises(chaStderr)
       bc.maybeReshape(suppressFouc = true)
 
 proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
@@ -1810,7 +1811,6 @@ proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
   for it in loader.data:
     loader.unset(it)
   let rt = JS_GetRuntime(ctx)
-  ctx.logPromises(chaStderr)
   ctx.free()
   rt.free()
   quit(0)
