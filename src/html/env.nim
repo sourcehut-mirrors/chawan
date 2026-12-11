@@ -10,7 +10,6 @@ import html/domexception
 import html/domrect
 import html/event
 import html/form
-import html/performance
 import html/window
 import html/storage
 import html/xml
@@ -228,7 +227,7 @@ proc addWindow*(ctx: JSContext): JSCode =
   let proto = ?trace(ctx.addWindowProperties())
   ctx.registerWindow(proto.vc)
 
-proc addCommonModules(ctx: JSContext; window: Window; url: URL): Opt[void] =
+proc addCommonModules(ctx: JSContext; window: Window; url: URL): JSCode =
   ?ctx.setGlobal(window)
   ?ctx.addEventModule()
   ?ctx.addWindowEvents()
@@ -252,8 +251,7 @@ proc addCommonModules(ctx: JSContext; window: Window; url: URL): Opt[void] =
   ?ctx.addHeadersModule()
   ?ctx.addRequestModule()
   ?ctx.addResponseModule()
-  ?ctx.addEncodingModule()
-  ctx.addPerformanceModule()
+  ctx.addEncodingModule()
 
 proc getConsole(ctx: JSContext): Console {.exportc: "cha_$1".} =
   ctx.getGlobal().console

@@ -10,7 +10,6 @@ import html/catom
 import html/domcanvas
 import html/domexception
 import html/event
-import html/performance
 import io/chafile
 import io/console
 import io/dynstream
@@ -102,6 +101,27 @@ type
     resolve: JSCallback
     reject: JSCallback
 
+  PerformanceObj = object of EventTargetObj
+    timeOrigin: float64
+    scripting: ScriptingMode
+    id: uint64
+
+  Performance = JSRef[PerformanceObj]
+
+  PerformanceEntryObj = object of JSRootObj
+    id: uint64
+    name: DOMString
+    startTime: float64
+    duration: float64
+    navigationId: uint64
+
+  PerformanceEntry = JSRef[PerformanceEntryObj]
+
+  PerformanceMarkObj = object of PerformanceEntryObj
+    detail: JSValueTraced
+
+  PerformanceMark = JSRef[PerformanceMarkObj]
+
   Window* = JSRef[WindowObj]
 
   WindowObj* = object of EventTargetObj
@@ -139,6 +159,7 @@ proc setLocation(ctx: JSContext; window: Window; s: Str): JSValue
 proc outerWidth(window: Window): int
 proc outerHeight(window: Window): int
 proc navigate*(window: Window; url: URL)
+proc getClassID(t: typedesc[PerformanceMark]): JSClassID
 
 # Forward declaration hacks
 proc getDocumentURL(document: EventTarget): URL {.importc: "cha_$1".}
@@ -718,6 +739,80 @@ jsNamespaceDef(CSS):
         buf &= c
     buf.toStr()
 
+# Performance
+proc getTime*(scripting: ScriptingMode): float64 =
+  if scripting == smApp:
+    # 0.1ms precision
+    return getUnixMillisFloat()
+  # 1ms precision
+  return float64(getUnixMillis())
+
+proc getEntryId(this: Performance): uint64 =
+  let id = this.id
+  inc this.id
+  id
+
+jsClassDef(Performance):
+  jsextends EventTargetDef
+
+  jsget Performance, timeOrigin
+
+  proc now(this: Performance): float64 {.jsfunc.} =
+    return getTime(this.scripting) - this.timeOrigin
+
+  proc getEntries(ctx: JSContext; this: Performance): JSValue {.jsfunc.} =
+    return JS_NewArray(ctx)
+
+  proc getEntriesByType(ctx: JSContext; this: Performance;
+      t: DOMString): JSValue {.jsfunc.} =
+    return JS_NewArray(ctx)
+
+  proc getEntriesByName(ctx: JSContext; this: Performance;
+      name: DOMString; t = JS_UNDEFINED.vc): JSValue {.jsfunc.} =
+    return JS_NewArray(ctx)
+
+  proc mark(ctx: JSContext; this: Performance; name: DOMString;
+      init = JS_UNDEFINED.vc): JSValue {.jsfunc.} =
+    var startTime: float64
+    if ?ctx.fromJSGetProp(init, "startTime", startTime):
+      if startTime < 0:
+        return JS_ThrowTypeError(ctx, "startTime must not be negative")
+    else:
+      startTime = this.now()
+    var detail = trace(JS_NULL)
+    discard ?ctx.fromJSGetProp(init, "detail", detail)
+    let record = ?ctx.serialize(detail.vc)
+    let detail2 = ?trace(ctx.deserialize(record))
+    #TODO construct with this's current realm
+    let mark = jsNew PerformanceMarkObj(
+      id: this.getEntryId(),
+      name: name,
+      startTime: startTime,
+      detail: detail2
+    )
+    ctx.toJSNew(mark)
+
+# PerformanceEntry
+jsClassDef(PerformanceEntry):
+  jsget PerformanceEntry, id
+  jsget PerformanceEntry, name
+  jsget PerformanceEntry, startTime
+  jsget PerformanceEntry, duration
+  jsget PerformanceEntry, navigationId
+
+  proc entryType(this: PerformanceEntry): Str {.jsfget.} =
+    if this of PerformanceMark:
+      return str("mark")
+    return str("")
+
+# PerformanceMark
+jsClassDef(PerformanceMark):
+  jsextends PerformanceEntryDef
+
+  jsget PerformanceMark, detail
+
+  #TODO constructor
+
 # Window/Global
 # For now, these are the same; on an API level however, getGlobal is
 # guaranteed to be non-null, while getWindow may return null in the
@@ -1043,8 +1138,10 @@ jsClassDef(Window):
   proc getPerformance(ctx: JSContext; window: Window): JSValue {.
       jsrfget: "performance".} =
     if window.internalPerformance == nil:
-      window.internalPerformance = newPerformance(window.timeOrigin,
-        window.settings.scripting)
+      window.internalPerformance = jsNew PerformanceObj(
+        timeOrigin: window.timeOrigin,
+        scripting: window.settings.scripting
+      )
     ctx.toJSNew(window.internalPerformance)
 
   proc customElements(ctx: JSContext; window: Window): JSValue {.jsfget.} =
@@ -1170,6 +1267,9 @@ proc addNavigatorModule*(ctx: JSContext; url: URL): Opt[void] =
   ?ctx.registerClass(NotificationDef)
   ?ctx.registerClass(PermissionStatusDef)
   ?ctx.registerClass(MediaQueryListDef)
+  ?ctx.registerClass(PerformanceDef)
+  ?ctx.registerClass(PerformanceEntryDef)
+  ?ctx.registerClass(PerformanceMarkDef)
   let ctxOpaque = ctx.getOpaque()
   if ctxOpaque == nil:
     return ok()
