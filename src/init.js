@@ -1191,11 +1191,11 @@ function bufferMenu(m) {
 
 async function styleMenu(m) {
     const [styles, current] = await buffer.getStyleSets();
-    m.item("No Style", () => buffer.setStyleSet(null));
+    m.item("No style", () => buffer.setStyleSet(null));
     if (current == null)
         m.select();
     for (const style of styles) {
-        const name = style == "" ? "Default Page Style" : style;
+        const name = style == "" ? "Default page style" : style;
         m.item(name, () => buffer.setStyleSet(style));
         if (current == style)
             m.select();
