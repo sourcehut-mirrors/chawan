@@ -25,7 +25,7 @@ type
     layer*: CAtom
     next: CSSRuleDef
 
-  CSSImport* = ref object
+  CSSImport* = object
     url*: URL
     layer*: CAtom
 

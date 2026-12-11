@@ -1042,8 +1042,8 @@ proc importSheetFinish(window: Window; this: SheetElement;
   env.sheets[i] = res
   inc env.loaded
   if env.loaded == env.sheets.len:
-    var head: CSSStylesheet = env.sheet
-    var tail: CSSStylesheet = env.sheet
+    var head = move(env.sheet)
+    var tail = head
     for res in env.sheets:
       if res.head != nil:
         #TODO check import media query here
@@ -1062,18 +1062,19 @@ proc parseStylesheet(window: Window; this: SheetElement; s: Str;
   let title = this.asElement.attr(satTitle)
   let sheet = s.parseStylesheet(title, baseURL, window.settings, coAuthor,
     layer)
-  if sheet.s.importList.len == 0:
+  let importList = move(sheet.s.importList)
+  if importList.len == 0:
     let res = LoadSheetResult(head: sheet, tail: sheet)
     finish(window, this, res, parseEnv, i)
   else:
     var env = ParseSheetEnv(
       sheet: sheet,
-      sheets: newSeq[LoadSheetResult](sheet.s.importList.len),
+      sheets: newSeq[LoadSheetResult](importList.len),
       finish: finish,
       parent: parseEnv,
       i: i
     )
-    for i, it in sheet.s.importList.mypairs:
+    for i, it in importList.mypairs:
       inc window.remoteSheetNum
       window.loadSheet(this, it.url, charset, it.layer, importSheetFinish,
         i, env)
@@ -3768,6 +3769,7 @@ proc applyUASheet*(document: Document) =
   const ua = str(staticRead"res/ua.css")
   let sheet = parseStylesheet(ua, str(""), URL(nil), document.window.settings,
     coUserAgent, CAtomNull)
+  chaDebugAssert sheet.s.importList.len == 0
   document.uaSheetsHead = sheet
   let root = document.asParentNode.firstElementChild
   if root != nil:
@@ -3779,6 +3781,7 @@ proc applyQuirksSheet*(document: Document) =
   const quirks = str(staticRead"res/quirk.css")
   let sheet = parseStylesheet(quirks, str(""), URL(nil),
     document.window.settings, coUserAgent, CAtomNull)
+  chaDebugAssert sheet.s.importList.len == 0
   document.uaSheetsHead.next = sheet
   let root = document.asParentNode.firstElementChild
   if root != nil:
@@ -3789,6 +3792,7 @@ proc applyUserSheets*(document: Document; user: openArray[Str]) =
   for s in user:
     let sheet = parseStylesheet(s, str(""), URL(nil), document.window.settings,
       coUser, CAtomNull)
+    sheet.s.importList = @[]
     if tail != nil:
       tail.next = sheet
     else:
