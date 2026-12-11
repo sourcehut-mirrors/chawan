@@ -123,7 +123,7 @@ else:
     x
 
 proc forkLoader(ctx: var ForkServerContext; rt: JSRuntime;
-    config: LoaderConfig; loaderStream: PosixStream; pagerPid: int;
+    config: LoaderConfig; loaderStream: sink PosixStream; pagerPid: int;
     pagerConfig: LoaderClientConfig; browsecap: Mailcap): (int, PosixStream)
     {.myProveInit.} =
   # loaderStream is a connection between main process <-> loader, but we
@@ -175,6 +175,9 @@ proc forkBuffer(ctx: var ForkServerContext; r: var PacketReader;
     # child process
     ctx.stream.sclose()
     ctx.loaderStream.sclose()
+    let linkHintChars = move(ctx.linkHintChars)
+    let schemes = move(ctx.schemes)
+    ctx = ForkServerContext() # pacify leak checkers
     setBufferProcessTitle(url)
     let pid = int(getpid())
     let urandom = newPosixStream("/dev/urandom", O_RDONLY, 0)
@@ -188,7 +191,6 @@ proc forkBuffer(ctx: var ForkServerContext; r: var PacketReader;
       istream = newPosixStream(r.recvFd().get)
     do: # EOF in pager; give up
       quit(1)
-    let loader = newFileLoader(pid, loaderStream)
     discard chaStdout.flush()
     discard dup2(STDERR_FILENO, STDOUT_FILENO) # QJS logs errors to stdout
     setbuf(chaStdout, nil)
@@ -196,10 +198,9 @@ proc forkBuffer(ctx: var ForkServerContext; r: var PacketReader;
     # just because the pager unregistered it (this can also happen when a
     # buffer is cloned)
     enterBufferSandbox()
-    launchBuffer(rt, config, url, attrs, ishtml, charsetStack, loader, pstream,
-      istream, urandom, cacheId, contentType, move(ctx.linkHintChars),
-      move(ctx.schemes), history)
-    chaAssert false
+    launchBuffer(rt, config, url, attrs, ishtml, charsetStack, loaderStream,
+      pstream, istream, urandom, pid, cacheId, contentType, linkHintChars,
+      schemes, history)
   discard close(fd)
   return pid
 
@@ -307,8 +308,8 @@ img-codec+svg+xml;	nanosvg %s;		cgioutput; resource; internal
 proc getTimezoneOffset(opaque: pointer; time: int64): cint {.cdecl.} =
   0
 
-proc runForkServer*(controlStream, loaderStream: PosixStream; pagerPid: int;
-    rt: JSRuntime) =
+proc runForkServer*(controlStream, loaderStream: sink PosixStream;
+    pagerPid: int; rt: JSRuntime) =
   setProcessTitle(str("cha forkserver"))
   let jsctx = rt.newDummyContext()
   if jsctx == nil:

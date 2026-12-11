@@ -668,7 +668,7 @@ proc rewind(bc: BufferContext; data: InputData; offset: uint64): bool =
   bc.bytesRead = offset
   return true
 
-proc addPagerHandle(bc: BufferContext; stream: PosixStream) =
+proc addPagerHandle(bc: BufferContext; stream: sink PosixStream) =
   let handle = PagerHandle(stream: stream)
   bc.loader.put(handle)
   bc.loader.pollData.register(stream.fd, POLLIN)
@@ -1731,24 +1731,26 @@ proc runBuffer(bc: BufferContext) =
       bc.window.jsctx.logPromises(chaStderr)
       bc.maybeReshape(suppressFouc = true)
 
-proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
+proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
     attrs: WindowAttributes; ishtml: bool; charsetStack: sink seq[Charset];
-    loader: FileLoader; pstream, istream, urandom: PosixStream; cacheId: int;
-    contentType: Str; linkHintChars: sink seq[uint32];
-    schemes: sink seq[Str]; history: History) =
+    loaderStream, pstream, istream, urandom: sink PosixStream;
+    pid, cacheId: int; contentType: sink Str; linkHintChars: sink seq[uint32];
+    schemes: sink seq[Str]; history: sink History) {.noreturn.} =
   let confidence = if config.charsetOverride == csUnknown:
     ccTentative
   else:
     ccCertain
   var ctx: JSContext
   block:
+    let loader = newFileLoader(pid, loaderStream)
     let url = move(url) # so the leak check works
+    let needsBOMSniff = config.charsetOverride == csUnknown
     let bc = BufferContext(
       attrs: attrs,
       config: config,
       ishtml: ishtml,
       loader: loader,
-      needsBOMSniff: config.charsetOverride == csUnknown,
+      needsBOMSniff: needsBOMSniff,
       charsetStack: charsetStack,
       cacheId: cacheId,
       outputId: -1,
@@ -1757,7 +1759,7 @@ proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
     )
     bc.linkHintChars = new(seq[uint32])
     bc.linkHintChars[] = linkHintChars
-    if config.scripting != smFalse:
+    if bc.config.scripting != smFalse:
       ctx = rt.newJSContext()
     else:
       ctx = rt.newDummyContext()
@@ -1768,19 +1770,19 @@ proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
       quit(1)
     bc.window = newWindow(
       ctx,
-      config.scripting,
-      config.images,
-      config.styling,
-      config.autofocus,
-      config.headless,
+      bc.config.scripting,
+      bc.config.images,
+      bc.config.styling,
+      bc.config.autofocus,
+      bc.config.headless,
       addr bc.attrs,
       loader,
       url,
       urandom,
-      config.imageTypes,
-      config.userAgent,
-      config.referrer,
-      contentType,
+      bc.config.imageTypes,
+      bc.config.userAgent,
+      bc.config.referrer,
+      move(contentType),
       history
     )
     if bc.window == nil or bc.window.addScripting(ctx, url).isErr:
@@ -1792,8 +1794,8 @@ proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
     bc.window.bc = bc
     bc.charset = bc.charsetStack.pop()
     istream.setBlocking(false)
-    bc.loader.put(InputData(stream: istream))
     bc.loader.pollData.register(istream.fd, POLLIN)
+    bc.loader.put(InputData(stream: istream))
     bc.addPagerHandle(pstream)
     bc.initDecoder()
     bc.htmlParser = newHTML5ParserWrapper(bc.window, url, confidence,
@@ -1807,9 +1809,6 @@ proc launchBuffer*(rt: JSRuntime; config: BufferConfig; url: sink URL;
     bc.runBuffer()
   # break up cycles
   deinitCAtomFactory()
-  history.clear()
-  for it in loader.data:
-    loader.unset(it)
   let rt = JS_GetRuntime(ctx)
   ctx.free()
   rt.free()

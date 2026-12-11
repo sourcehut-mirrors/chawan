@@ -837,11 +837,8 @@ proc doPipeRequest*(loader: FileLoader; id: Str):
     return (nil, Response(nil))
   return (ps, response)
 
-proc newFileLoader*(clientPid: int; controlStream: PosixStream):
+proc newFileLoader*(clientPid: int; controlStream: sink PosixStream):
     FileLoader =
-  return FileLoader(
-    clientPid: clientPid,
-    controlStream: controlStream
-  )
+  FileLoader(clientPid: clientPid, controlStream: controlStream)
 
 {.pop.}

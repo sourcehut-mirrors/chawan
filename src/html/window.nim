@@ -998,6 +998,8 @@ jsClassDef(Window):
 
   proc finalize(rt: JSRuntime; window: Window) {.jsfin.} =
     window.urandom.sclose()
+    if window.history != nil:
+      window.history.clear()
     window.settings.moduleMap.clear(rt)
     for data in window.loader.data:
       window.loader.unset(data)
@@ -1231,8 +1233,8 @@ proc registerAutoInitGetSet(ctx: JSContext; namespace: JSObject;
 proc newWindow*(ctx: JSContext; scripting: ScriptingMode;
     images, styling, autofocus: bool; headless: HeadlessMode;
     attrsp: ptr WindowAttributes; loader: FileLoader; url: URL;
-    urandom: PosixStream; imageTypes: MimeTypesImages;
-    userAgent, referrer, contentType: Str; history: History): Window =
+    urandom: sink PosixStream; imageTypes: MimeTypesImages;
+    userAgent, referrer, contentType: Str; history: sink History): Window =
   let console = newConsole(chaStderr)
   jsNew WindowObj(
     jsctx: ctx,

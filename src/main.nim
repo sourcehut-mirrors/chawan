@@ -342,7 +342,7 @@ proc forkForkServer(loaderSockVec: array[2, cint]; pagerPid: int;
     die("failed to open fork server i/o socket")
   if pipe(pipeFdErr) == -1:
     die("failed to open fork server error pipe")
-  let westream = newPosixStream(pipeFdErr[1])
+  var westream = newPosixStream(pipeFdErr[1])
   let pid = fork()
   if pid == -1:
     die("failed to fork fork the server process")
@@ -352,6 +352,7 @@ proc forkForkServer(loaderSockVec: array[2, cint]; pagerPid: int;
     closeStdin()
     closeStdout()
     westream.moveFd(STDERR_FILENO)
+    westream = nil # pacify leak checkers
     discard close(pipeFdErr[0]) # close read
     discard close(sockVec[0])
     discard close(loaderSockVec[0])
@@ -540,10 +541,10 @@ proc interruptHandler(rt: JSRuntime; opaque: pointer): cint {.cdecl.} =
 proc main() =
   let rt = newGlobalJSRuntime()
   initCAtomFactory()
-  let binDir = chaos.getAppFilename().parentDir()
-  if setEnv("CHA_BIN_DIR", binDir).isErr or
-      setEnv("CHA_LIBEXEC_DIR", ChaPath(str(libexecPath)).unquoteGet()).isErr:
-    die("failed to set env vars")
+  block:
+    if setEnv("CHA_BIN_DIR", chaos.getAppFilename().parentDir()).isErr or
+        setEnv("CHA_LIBEXEC_DIR", ChaPath(str(libexecPath)).unquoteGet()).isErr:
+      die("failed to set env vars")
   var loaderSockVec {.noinit.}: array[2, cint]
   if socketpair(AF_UNIX, SOCK_STREAM, IPPROTO_IP, loaderSockVec) != 0:
     die("failed to set up initial socket pair")
