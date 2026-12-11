@@ -932,17 +932,17 @@ proc cancel(bc: BufferContext; handle: PagerHandle) {.proxy.} =
   bc.state = bsLoaded
   bc.maybeReshape()
 
-proc baseURL(bc: BufferContext): URL =
-  return bc.document.baseURL
-
 proc evalJSURL(bc: BufferContext; url: URL; contentType: Str): URL =
   if bc.config.scripting == smFalse:
     return URL(nil)
   let surl = url.toStr()
   let source = surl.substr("javascript:".len).percentDecode()
   let ctx = bc.window.jsctx
-  let fileName = bc.baseURL.toStr()
+  let rt = JS_GetRuntime(ctx)
+  let fileName = bc.document.baseURL.toStr()
+  let inScript = rt.getOpaque().inScript
   let val = ctx.eval(source, fileName.toCString(), JS_EVAL_TYPE_GLOBAL)
+  rt.cleanUpScript(inScript)
   if JS_IsException(val.vc):
     bc.window.console.writeException(ctx)
     return URL(nil) # error
