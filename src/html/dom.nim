@@ -5177,12 +5177,12 @@ proc attrb*(element: Element; name: CAtom): bool =
   # to do.
   element.findAttrQName(name) != uint32.high
 
-proc attr*(element: Element; name: CAtom): Str =
+proc attr*(element: Element; name: CAtom): StrNil =
   #TODO see above
   let u = element.findAttrQName(name)
   if u != uint32.high:
-    return element.attrs[u].value
-  str("")
+    return element.attrs[u].value.toStrNil()
+  str(nil)
 
 proc attrl*(element: Element; s: StaticAtom): Opt[int32] =
   return parseInt32(element.attr(s).toOpenArray())
@@ -6409,7 +6409,11 @@ jsClassPublicDef(Element):
   #TODO slot should be unscopable
   proc attr*(element: Element; name: StaticAtom): Str {.
       jsmfget("className", satClass), jsmfget("slot", satSlot).} =
-    element.attr(name.view())
+    let u = element.findAttr(name)
+    if u != uint32.high:
+      return element.getAttr(u)
+    #TODO we probably need a separate proc that returns str(nil) too
+    str("")
 
   proc setAttrMagic(ctx: JSContext; element: Element; magic: StaticAtom;
       name: sink DOMString) {.jsmfset("className", satClass),

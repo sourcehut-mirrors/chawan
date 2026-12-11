@@ -47,41 +47,42 @@ proc attrCase(sel: Selector; element: Element): CaseSensitivity =
   of rfI: return csI
 
 proc matchesAttr(element: Element; sel: Selector): bool =
-  case sel.rel.t
-  of rtExists: return element.attrb(sel.atom)
+  if sel.rel.t == rtExists:
+    # skip the Str dup
+    return element.attrb(sel.atom)
+  let val = element.attr(sel.atom)
+  if val == nil:
+    return false
+  return case sel.rel.t
+  of rtExists: false # dead code
   of rtEquals:
     case sel.attrCase(element)
-    of csI: return element.attr(sel.atom).equalsIgnoreCase(sel.value)
-    of csS: return element.attr(sel.atom) == sel.value
+    of csI: val.asStr.equalsIgnoreCase(sel.value)
+    of csS: val.asStr == sel.value
   of rtToken:
-    let val = element.attr(sel.atom)
     case sel.attrCase(element)
-    of csI: return val.containsTokenIgnoreCase(sel.value.toOpenArray())
-    of csS: return val.containsToken(sel.value.toOpenArray())
+    of csI: val.asStr.containsTokenIgnoreCase(sel.value.toOpenArray())
+    of csS: val.asStr.containsToken(sel.value.toOpenArray())
   of rtBeginDash:
-    let val = element.attr(sel.atom)
     case sel.attrCase(element)
     of csI:
-      return val.startsWithIgnoreCase(sel.value) and
-        (val.len <= sel.value.len or val[sel.value.len] == '-')
+      val.asStr.startsWithIgnoreCase(sel.value) and
+        (val.asStr.len <= sel.value.len or val.asStr[sel.value.len] == '-')
     of csS:
-      return val.startsWith(sel.value) and
-        (val.len <= sel.value.len or val[sel.value.len] == '-')
+      val.asStr.startsWith(sel.value) and
+        (val.asStr.len <= sel.value.len or val.asStr[sel.value.len] == '-')
   of rtStartsWith:
-    let val = element.attr(sel.atom)
     case sel.attrCase(element)
-    of csI: return val.startsWithIgnoreCase(sel.value)
-    of csS: return val.startsWith(sel.value)
+    of csI: val.asStr.startsWithIgnoreCase(sel.value)
+    of csS: val.asStr.startsWith(sel.value)
   of rtEndsWith:
-    let val = element.attr(sel.atom)
     case sel.attrCase(element)
-    of csI: return val.endsWithIgnoreCase(sel.value)
-    of csS: return val.endsWith(sel.value)
+    of csI: val.asStr.endsWithIgnoreCase(sel.value)
+    of csS: val.asStr.endsWith(sel.value)
   of rtContains:
-    let val = element.attr(sel.atom)
     case sel.attrCase(element)
-    of csI: return sel.value.toLowerAscii() in val.toLowerAscii()
-    of csS: return sel.value in val
+    of csI: sel.value.toLowerAscii() in val.asStr.toLowerAscii()
+    of csS: sel.value in val.asStr
 
 proc matches(element, scope: Element; slist: SelectorList;
     depends: var DependencyInfo; ohasDeps: var bool): bool =

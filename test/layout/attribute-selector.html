@@ -6,6 +6,7 @@ div[test2|=test-] { color: green }
 div[type=a] { color: green }
 div[type=A] { color: green }
 div[type=b s] { color: green }
+div[test=''] > div { color: green }
 </style>
 <div test=test>should be green</div>
 <div test=test->should be green</div>
@@ -15,3 +16,4 @@ div[type=b s] { color: green }
 <div test2=test->should be green</div>
 <div type=a>should be green</div>
 <div type=B>should be red</div>
+<div><div type=B>should be red</div></div>
