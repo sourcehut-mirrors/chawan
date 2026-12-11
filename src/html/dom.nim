@@ -4746,10 +4746,7 @@ jsClassDef(DOMTokenList):
 
   proc names(ctx: JSContext; this: DOMTokenList): JSPropertyEnumList
       {.jspropnames.} =
-    var list = newJSPropertyEnumList(ctx, uint32(this.toks.len))
-    for u in 0 ..< this.toks.len:
-      list.add(u)
-    list
+    newJSPropertyEnumListIndices(ctx, uint32(this.toks.len))
 
   proc getter(ctx: JSContext; this: DOMTokenList; atom: JSAtom): JSValue
       {.jsgetownprop.} =
@@ -4828,11 +4825,7 @@ jsClassPublicDef(NodeList):
 
   proc names(ctx: JSContext; this: NodeList): JSPropertyEnumList
       {.jspropnames.} =
-    let L = this.length
-    var list = newJSPropertyEnumList(ctx, L)
-    for u in 0 ..< L:
-      list.add(u)
-    return list
+    newJSPropertyEnumListIndices(ctx, this.asCollection.getLength())
 
 # HTMLCollection
 template asHTMLCollection*[T: HTMLCollectionObj](x: JSRef[T]): HTMLCollection =
@@ -4872,14 +4865,9 @@ jsClassPublicDef(HTMLCollection):
 
   proc names*(ctx: JSContext; this: HTMLCollection): JSPropertyEnumList
       {.jspropnames.} =
-    let L = this.length
-    var list = newJSPropertyEnumList(ctx, L)
-    for u in 0 ..< L:
-      list.add(u)
-    for u in 0 ..< L:
-      let element = this.item(u)
-      if element == nil:
-        continue
+    var list = newJSPropertyEnumListIndices(ctx, this.asCollection.getLength())
+    for node in this.snapshot:
+      let element = node as Element
       if element.id != satUempty:
         list.incl(element.id.toStr())
       if element.namespaceURI == satNamespaceHTML and
@@ -4908,11 +4896,7 @@ jsClassDef(HTMLAllCollection):
 
   proc names(ctx: JSContext; this: HTMLAllCollection): JSPropertyEnumList
       {.jspropnames.} =
-    let L = this.length
-    var list = newJSPropertyEnumList(ctx, L)
-    for u in 0 ..< L:
-      list.add(u)
-    return list
+    newJSPropertyEnumListIndices(ctx, this.asCollection.getLength())
 
 # Attr
 proc newAttr(element: Element; dataIdx: uint32): Attr =
@@ -5042,9 +5026,7 @@ jsClassDef(NamedNodeMap):
   proc names(ctx: JSContext; map: NamedNodeMap): JSPropertyEnumList
       {.jspropnames.} =
     let len = map.element.attrs.len
-    var list = newJSPropertyEnumList(ctx, len)
-    for u in 0 ..< len:
-      list.add(u)
+    var list = newJSPropertyEnumListIndices(ctx, len)
     let element = map.element
     let ishtml = element.namespaceURI == satNamespaceHTML and
       not element.asNode.document.isxml

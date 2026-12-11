@@ -431,11 +431,8 @@ proc testJSPropEnumList() =
   let rt = newGlobalJSRuntime()
   let ctx = rt.newJSContext()
   block:
-    var list = newJSPropertyEnumList(ctx, 0)
-    list.add(1)
+    var list = newJSPropertyEnumListIndices(ctx, 3)
     list.add(str("hi"))
-    list.add(3)
-    list.add(4)
     check list.len == 4
     JS_FreePropertyEnum(ctx, list.buffer, list.len)
   ctx.free()

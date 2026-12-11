@@ -63,20 +63,20 @@ proc incl(this: var JSPropertyEnumList; atom: sink JSAtom) =
   if atom notin this:
     this.add(atom)
 
-proc add*(this: var JSPropertyEnumList; val: uint32) =
-  let atom = JS_NewAtomUInt32(this.ctx, val)
-  this.add(atom)
-
 proc add*(this: var JSPropertyEnumList; val: Str) =
   let atom = JS_NewAtomLen(this.ctx, val.toCStringConst, csize_t(val.len))
   this.add(atom)
 
-proc incl*(this: var JSPropertyEnumList; val: uint32) =
-  let atom = JS_NewAtomUInt32(this.ctx, val)
-  this.incl(atom)
-
 proc incl*(this: var JSPropertyEnumList; val: Str) =
   let atom = JS_NewAtomLen(this.ctx, val.toCStringConst, csize_t(val.len))
   this.incl(atom)
+
+proc newJSPropertyEnumListIndices*(ctx: JSContext; len: uint32):
+    JSPropertyEnumList =
+  var list = newJSPropertyEnumList(ctx, len)
+  for u in 0 ..< len:
+    let atom = JS_NewAtomUInt32(ctx, u)
+    list.add(atom)
+  list
 
 {.pop.} # raises
