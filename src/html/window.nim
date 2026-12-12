@@ -184,24 +184,6 @@ proc find(moduleMap: ModuleMap; url: URL; moduleType: ModuleType): int =
       return i
   return -1
 
-proc clone(script: Script): Script =
-  return Script(
-    baseURL: script.baseURL,
-    options: script.options,
-    mutedErrors: script.mutedErrors,
-    #TODO parse error/error to rethrow
-    record: script.record
-  )
-
-proc clone*(value: ScriptResult): ScriptResult =
-  case value.t
-  of srtScript:
-    return ScriptResult(t: srtScript, script: value.script.clone())
-  of srtNull, srtFetching:
-    return value
-  of srtImportMapParse:
-    return ScriptResult(t: srtImportMapParse)
-
 proc mark*(rt: JSRuntime; value: ScriptResult; markFunc: JS_MarkFunc) =
   if value.t == srtScript:
     JS_MarkValue(rt, value.script.record, markFunc)
@@ -216,7 +198,7 @@ proc get*(moduleMap: ModuleMap; url: URL; moduleType: ModuleType):
   let i = moduleMap.find(url, moduleType)
   if i < 0:
     return nil
-  return moduleMap[i].value.clone()
+  return moduleMap[i].value
 
 proc put*(moduleMap: var ModuleMap; url: URL; moduleType: ModuleType;
     value: ScriptResult) =

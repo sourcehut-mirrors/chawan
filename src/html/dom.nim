@@ -7748,7 +7748,7 @@ proc fetchDescendantsAndLink(element: HTMLScriptElement; script: Script;
     destination: RequestDestination; onComplete: OnCompleteProc) =
   let window = element.asNode.document.window
   let ctx = window.jsctx
-  let record = move(script.record)
+  let record = script.record
   if JS_ResolveModule(ctx, record.vc) < 0 or
       ctx.setImportMeta(record.vc, true) == fjErr:
     window.logException(script.baseURL)
@@ -7798,7 +7798,7 @@ proc onFinishFetchModule(response: Response; opaque: RootRef; success: bool) =
       if env.referrerPolicy.isOk:
         res.script.options.referrerPolicy = env.referrerPolicy
       # set & onComplete both take ownership
-      settings.moduleMap.put(url, moduleType, res.clone())
+      settings.moduleMap.put(url, moduleType, res)
       element.onComplete(res)
   else:
     #TODO non-JS modules
@@ -7891,7 +7891,7 @@ proc execute*(element: HTMLScriptElement) =
         element.prepare(ctx)
         let rt = JS_GetRuntime(ctx)
         let inScript = rt.getOpaque().inScript
-        let record = move(script.record).toJSValue()
+        let record = script.record.toJSValue()
         let ret = ctx.evalFunction(record) # consumes record
         if JS_IsException(ret):
           window.logException(script.baseURL)
