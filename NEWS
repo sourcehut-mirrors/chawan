@@ -3,7 +3,8 @@ unreleased
 * support ParentNode#moveBefore, Element#innerText, Element#outerText,
   Document/Element#getElementsByTagNameNS, URLSearchParams#sort/#size,
   crypto.randomUUID, Iterator#chunks/#windows/#includes, Iterator.zip/zipKeyed,
-* Document#bgColor/#fgColor/#linkColor/#vlinkColor/#alinkColor (Wu Junkai)
+* support Document#bgColor/#fgColor/#linkColor/#vlinkColor/#alinkColor (by
+  Wu Junkai)
 * support details element
 * support :first-of-type, :last-of-type, :scope selectors
 * support SVG use, path/g/symbol inside defs (from Dillo)
@@ -11,13 +12,14 @@ unreleased
 * support light-dark() colors
 * support asynchronous menu functions
 * switch default search engine to DuckDuckGo lite
-* add C-@ to line editor for toggling selection
 * switch to copy-on-write strings
+* add C-@ to line editor for toggling selection
+* add alternate stylesheet selection menu, author-style-title siteconf option
 * use colon separator for color sequence SGRs
-* remove deprecated external.w3m-cgi-compat option
-* try to save state before exit on SIGHUP
 * use same-origin referrer policy for POST requests even with
   referrer-from=false
+* remove deprecated external.w3m-cgi-compat option
+* try to save state before exit on SIGHUP
 * fix infinite loop in tinfl on invalid deflate streams
 * fix chaseccomp compilation on platforms without fcntl syscall
 * fix img[src]/link[href] not respecting base element

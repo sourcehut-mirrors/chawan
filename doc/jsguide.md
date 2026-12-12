@@ -362,35 +362,65 @@ jsClassDef(CollectionLike):
 `jsmark` assists the QuickJS GC in breaking up cyclic references.  Usually,
 `jsClassDef` will generate these automatically for you, except if your
 object has a `seq` of `JSValue`s or `JSRef`s, or `JSValue`s/`JSRef`s in an
-object field.
+`object` field.
 
 In such cases, you should define `jsmark` to prevent leaks:
 
 ```nim
+type
+  Collection = JSRef[CollectionObj]
+
+  CollectionObj = object of CollectionLikeObj
+    root: Node # this is automatically marked
+    snapshot: seq[Node] # Node in a seq, cannot be automatically marked
+
 jsClassDef(Collection):
   jsextends CollectionLikeDef
 
   proc mark(rt: JSRuntime; this: Collection; markFunc: JS_MarkFunc)
       {.jsmark.} =
+    # note: we have to mark objects of Collection, but not the parent
+    # class (here, CollectionLikeObj)
     for node in this.snapshot:
       rt.markObj(node, markFunc)
 ```
 
-(Note that the fields `jsmark` automatically finds is a subset of what
+Note that the fields `jsmark` automatically finds is a subset of what
 `jsfin` automatically does.  The primary reason is that `jsfin` uses ARC's
-`=destroy` generator facility, while `jsmark` relies on a macro.
+`=destroy` generator facility, while `jsmark` relies on a macro; while
+it would be possible to extend it to support all cases, the resulting
+complexity and compilation speed slowdown is not worth it.
 
-While it would be possible to extend `jsmark` to support all cases, the
-resulting compilation speed slowdown would be unacceptable.)
+Warning: an unmarked `JSRef` type may leak **even if there are no
+cycles** if the ref's owner is collected in a cycle.  For example, this
+leaks even if the `URL` objects are not exposed to JS but `Example` is:
 
-Inside `jsmark`, `JSRef` refcounting operations *must* be avoided.
-This obviously means things like `let a = this.a` are forbidden; less
-obviously, a lot of iterators copy:
+```nim
+type
+  Example = JSRef[ExampleObj]
 
-* `std/table` - prefer `utils/tabutil` instead
+  ExampleObj = object
+    urls: seq[URL]
+
+jsClassDef(ExampleObj):
+  proc newExample(urls: openArray[URL]): Example {.jsctor.} =
+    jsNew ExampleObj(urls: @urls)
+```
+
+The reason is that during cycle collection, the GC defers freeing objects
+whose refcount reaches zero as they would be put in the zero refcount list
+by the mark function anyway, but obviously this only works if the mark
+function reaches all objects (which never happens here).
+
+Warning 2: `JSRef` refcounting operations *must* be avoided inside
+`jsmark`.  This obviously means things like `let a = this.a` are
+forbidden; less obviously, a lot of iterators copy:
+
 * `array[n, JSRef[T]]` - iterate using `myitems` instead (note: this is not
   necessary with `seq`, only `array`)
 * linked lists - these you'll have to cast to `ptr` I'm afraid
+* various modules in the standard library, in particular `std/tables`
+  (but `std` is generally best avoided anyway)
 
 ---
 
