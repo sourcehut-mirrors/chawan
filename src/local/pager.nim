@@ -1690,11 +1690,9 @@ proc handleRead(pager: Pager; ctx: JSContext; data: BufferInitData): JSValue =
         r.assert(r.sread(init.istreamOutputId))
         init.connectionState = cdsBeforeStatus
         let host = init.url.host
-        if host == "":
-          init.loadInfo = initStrM("Loading ", init.url.toStr())
-        else:
+        if host != "":
           init.loadInfo = initStrM("Connected to ", host, ".  Downloading...")
-        pager.copyLoadInfo(init)
+          pager.copyLoadInfo(init)
         r.assert(r.sread(init.loaderConfig.originIp))
       else:
         r.assert(r.sread(msg))
