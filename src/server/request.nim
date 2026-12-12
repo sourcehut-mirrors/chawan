@@ -358,6 +358,11 @@ jsClassPublicDef(FormData):
       {.jsctor.} =
     newFormDataImpl(ctx, argv)
 
+  proc mark(rt: JSRuntime; this: FormData; markFunc: JS_MarkFunc) {.jsmark.} =
+    for it in this.entries:
+      if not it.isstr:
+        rt.markObj(it.value, markFunc)
+
   proc append*(ctx: JSContext; this: FormData; name: Str; val: JSValueConst;
       rest: varargs[JSValueConst]): Opt[void] {.jsfunc.} =
     var blob: Blob
@@ -569,6 +574,20 @@ jsClassDef(Request):
   jsget Request, credentials
   jsget Request, mode
   jsget Request, destination
+
+  proc mark(rt: JSRuntime; this: Request; markFunc: JS_MarkFunc) {.jsmark.} =
+    case this.body.t
+    of rbtNone, rbtString, rbtOutput, rbtCache:
+      discard
+    of rbtMultipart:
+      rt.markObj(this.body.multipart, markFunc)
+    of rbtBlob:
+      rt.markObj(this.body.blob, markFunc)
+    case this.window.t
+    of rwtClient, rwtNoWindow:
+      discard
+    of rwtWindow:
+      rt.markObj(this.window.window, markFunc)
 
   proc jsUrl(this: Request): Str {.jsfget: "url".} =
     return this.url.toStr()
