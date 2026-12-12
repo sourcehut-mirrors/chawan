@@ -2011,10 +2011,13 @@ const ReTextStart = /\S/gu;
                     return this.init.closeMailcap();
                 path = Util.unquote(text, Util.getcwd());
                 if (path != null) {
-                    if (Util.isFile(path)) {
+                    let blob;
+                    try {
+                        blob = Util.openBlob(path);
                         const x = await pager.ask(`Override file ${path}?`);
                         if (!x)
                             continue;
+                    } catch (e) {
                     }
                     if (pager.saveTo(this.init, path))
                         break;
@@ -2330,20 +2333,15 @@ const ReTextStart = /\S/gu;
                 pager.alert("Invalid path: " + path);
                 return iface.readCanceled();
             }
-            const fd = Util.openFile(path);
-            if (fd < 0) {
-                pager.alert("File not found");
+            try {
+                const blob = Util.openBlob(path);
+                const res2 = await iface.readSuccess(blob.name, blob);
+                if (res2 != null)
+                    return this.#onclick(res2);
+            } catch (e) {
+                pager.alert(`Could not open ${path} (${e.message})`);
                 return iface.readCanceled();
             }
-            if (!Util.isFile(fd)) {
-                Util.closeFile(fd);
-                pager.alert("Not a file: " + path);
-                return iface.readCanceled();
-            }
-            const name = path.substring(path.lastIndexOf('/') + 1);
-            const res2 = await iface.readSuccess(name, fd);
-            if (res2 != null)
-                return this.#onclick(res2);
         }}
     }
 

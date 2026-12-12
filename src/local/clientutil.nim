@@ -29,25 +29,6 @@ jsNamespaceDef(Util):
       return ctx.toJS(res.get)
     return JS_ThrowTypeError(ctx, "%s", res.error.toCString())
 
-  proc openFile(path: CStringNZ): cint {.jsstfunc.} =
-    let ps = newPosixStream(path.p, O_RDONLY, 0)
-    if ps == nil:
-      return -1
-    return ps.fd
-
-  proc isFile(ctx: JSContext; val: JSValueConst): Opt[bool] {.jsstfunc.} =
-    if JS_IsNumber(val):
-      var fd: cint
-      ?ctx.fromJS(val, fd)
-      var stats: Stat
-      return ok(fstat(fd, stats) == 0 and not S_ISDIR(stats.st_mode))
-    var path: CStringNZ
-    ?ctx.fromJS(val, path)
-    return ok(fileExists(path.p))
-
-  proc closeFile(fd: cint) {.jsstfunc.} =
-    discard close(fd)
-
   proc nimGCStats(): string {.jsstfunc.} =
     return GC_getStatistics()
 
@@ -58,9 +39,6 @@ jsNamespaceDef(Util):
   proc gc(ctx: JSContext) {.jsstfunc.} =
     let rt = JS_GetRuntime(ctx)
     JS_RunGC(rt)
-
-  proc sleep(millis: int) {.jsstfunc.} =
-    chaos.sleep(millis)
 
   proc isSameAuthOrigin(a, b: URL): bool {.jsstfunc.} =
     return a.authOrigin.isSameOrigin(b.authOrigin);
@@ -77,12 +55,16 @@ jsNamespaceDef(Util):
   proc unlink(s: CStringNZ) {.jsstfunc.} =
     discard posix.unlink(s.p)
 
-  proc readBlob(path: sink CStringNZ): WebFile {.jsstfunc.} =
+  proc openBlob(ctx: JSContext; path: sink CStringNZ): JSValue {.jsstfunc.} =
     let ps = newPosixStream(path.p, O_RDONLY, 0)
     if ps == nil:
-      return WebFile(nil)
+      return JS_ThrowTypeError(ctx, "file not found")
+    var stats: Stat
+    if fstat(ps.fd, stats) < 0 or S_ISDIR(stats.st_mode):
+      ps.sclose()
+      return JS_ThrowTypeError(ctx, "not a file")
     let name = path.toStr().afterLast('/')
-    return newWebFile(name, ps.fd)
+    ctx.toJSNew(newWebFile(name, ps.fd))
 
   proc convertSize(n: float64): Str {.jsstfunc.} =
     cowstr.convertSize(uint64(n))
