@@ -1496,39 +1496,16 @@ proc markURL(bc: BufferContext; handle: PagerHandle) {.proxy.} =
       var data = initGrowbuf()
       var j = 0
       for cap in regex.matchCap(text.data.toOpenArray(), 0):
-        let capLen = cap.e - cap.s
-        while j < cap.s:
-          case (let c = text.data.asStr[j]; c)
-          of '<':
-            data &= "&lt;"
-          of '>':
-            data &= "&gt;"
-          of '\'':
-            data &= "&apos;"
-          of '"':
-            data &= "&quot;"
-          of '&':
-            data &= "&amp;"
-          else:
-            data &= c
-          inc j
-        let hi = j + capLen - 1
+        data.addHtmlEscape(text.data.asStr.toOpenArray(j, cap.s - 1))
         data &= "<a href=\""
-        data &= text.data.asStr.toOpenArray(j, hi)
+        data &= text.data.asStr.toOpenArray(cap.s, cap.e - 1)
         data &= "\">"
-        data &= text.data.asStr.toOpenArray(j, hi).htmlEscape()
+        data.addHtmlEscape(text.data.asStr.toOpenArray(cap.s, cap.e - 1))
         data &= "</a>"
-        j += capLen
+        j = cap.e
       if data.len > 0:
-        while j < text.data.len:
-          case (let c = text.data.asStr[j]; c)
-          of '<': data &= "&lt;"
-          of '>': data &= "&gt;"
-          of '\'': data &= "&apos;"
-          of '"': data &= "&quot;"
-          of '&': data &= "&amp;"
-          else: data &= c
-          inc j
+        data.addHtmlEscape(text.data.asStr.toOpenArray(j,
+          text.data.asStr.high))
         let replacement = ctx.parseFragment(html.asParentNode,
           data.toOpenArray())
         if replacement != nil:

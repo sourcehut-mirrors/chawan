@@ -32,14 +32,14 @@ proc parse(): Opt[void] =
       let url = line.until(AsciiWhitespace, i)
       let text = if i + url.len < line.len:
         let j = line.skipBlanks(i + url.len)
-        line.toOpenArray(j, line.high).htmlEscape()
+        line.substr(j).htmlEscape()
       else:
         url.htmlEscape()
       ?chaStdout.write(initStrM("<a href='", url.htmlEscape(), "'>", text,
         "</a>"))
     elif line.startsWith("```"): # preformatting toggle
       inpre = not inpre
-      let title = line.toOpenArray(3, line.high).htmlEscape()
+      let title = line.substr(3).htmlEscape()
       if inpre:
         ?chaStdout.write(initStrM("<pre title='", title, "'>"))
       else:
@@ -50,17 +50,16 @@ proc parse(): Opt[void] =
         inc i
       let h = initStrM("h", i)
       i = line.skipBlanks(i) # ignore whitespace after #
-      ?chaStdout.write(initStrM("<", h, ">",
-        line.toOpenArray(i, line.high).htmlEscape(), "</", h, ">"))
+      ?chaStdout.write(initStrM("<", h, ">", line.substr(i).htmlEscape(), "</",
+        h, ">"))
     elif line.startsWith("* "): # unordered list item
       if not inul:
         inul = true
         ?chaStdout.write("<ul>")
-      ?chaStdout.write(initStrM("<li>",
-        line.toOpenArray(2, line.high).htmlEscape(), "</li>"))
+      ?chaStdout.write(initStrM("<li>", line.substr(2).htmlEscape(), "</li>"))
     elif line.startsWith(">"): # quote
       ?chaStdout.write("<blockquote>")
-      ?chaStdout.write(line.toOpenArray(1, line.high).htmlEscape())
+      ?chaStdout.write(line.substr(1).htmlEscape())
       ?chaStdout.write("</blockquote>")
     else:
       ?chaStdout.writeLine(line.htmlEscape())

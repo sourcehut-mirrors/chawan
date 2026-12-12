@@ -118,6 +118,10 @@ proc testFind() =
   check "test".startsWith("t")
   check "test".startsWith("")
 
+proc testEscape() =
+  check str("a & b").htmlEscape() == "a &amp; b"
+  check str("a &").htmlEscape() == "a &amp;"
+
 proc util() =
   testContains()
   testDelete()
@@ -129,6 +133,7 @@ proc util() =
   testUntil()
   testStrip()
   testFind()
+  testEscape()
 
 proc main() =
   refs()

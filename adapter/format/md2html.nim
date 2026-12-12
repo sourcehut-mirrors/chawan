@@ -236,7 +236,7 @@ proc parseCode(ctx: var ParseInlineContext; line: Str; state: ParseState):
   let j = line.find('`', i)
   if j >= 0:
     ?ctx.append("<CODE>", state)
-    ?ctx.append(line.toOpenArray(i, j - 1).htmlEscape(), state)
+    ?ctx.append(line.substr(i, j - 1).htmlEscape(), state)
     ?ctx.append("</CODE>", state)
     ctx.i = j
   else:
@@ -1034,7 +1034,7 @@ proc parseTabPre(state: var ParseState; line: Str): Opt[void] =
     while state.numBlockLines > 0:
       ?state.writeLine()
       dec state.numBlockLines
-    ?state.writeLine(line.toOpenArray(1, line.high).htmlEscape())
+    ?state.writeLine(line.substr(1).htmlEscape())
   ok()
 
 proc parseSpacePre(state: var ParseState; line: Str): Opt[void] =
@@ -1049,7 +1049,7 @@ proc parseSpacePre(state: var ParseState; line: Str): Opt[void] =
     while state.numBlockLines > 0:
       ?state.writeLine()
       dec state.numBlockLines
-    ?state.writeLine(line.toOpenArray(4, line.high).htmlEscape())
+    ?state.writeLine(line.substr(4).htmlEscape())
   ok()
 
 proc parseBlockquote(state: var ParseState; line: Str): Opt[void] =

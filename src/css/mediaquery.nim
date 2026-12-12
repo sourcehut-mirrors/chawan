@@ -105,7 +105,7 @@ proc add(buf: var Growbuf; mf: MediaFeature) =
   of mftScripting:
     buf.addM("scripting: ", mf.ms.toStr())
   of mftContentType:
-    buf.addM(mf.t.toStr(), ": \"", mf.a.toStr().dqEscape(), '"')
+    buf.addM(mf.t.toStr(), ": '", mf.a.toStr().cssEscape(), '\'')
 
 proc add(buf: var Growbuf; mq: MediaQuery) =
   case mq.t

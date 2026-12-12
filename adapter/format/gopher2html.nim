@@ -50,7 +50,7 @@ proc parse(): Opt[void] =
         initStrM("gopher://", host, ':', port, '/', t, pefile)
       else:
         file.substr("URL:".len)
-      outs.addM("<a item-type=\"", htmlEscape([t]), "\" href=\"",
+      outs.addM("<a item-type=\"", htmlEscape(initStr([t])), "\" href=\"",
         htmlEscape(ourls), "\">", htmlEscape(name), "</a><br>")
     ?chaStdout.writeLine(outs.toOpenArray())
   ok()

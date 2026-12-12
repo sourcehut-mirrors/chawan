@@ -2220,7 +2220,7 @@ proc serializeFragmentInner*(res: var Growbuf; child: Node;
     if parentType in LiteralTags:
       res &= text.data.asStr
     else:
-      res &= text.data.toOpenArray().htmlEscape(mode = emText)
+      res &= text.data.asStr.htmlEscape(mode = emText)
   elif (let comment = child as Comment; comment != nil):
     res.addM("<!--", comment.data.asStr, "-->")
   elif (let inst = child as ProcessingInstruction; inst != nil):

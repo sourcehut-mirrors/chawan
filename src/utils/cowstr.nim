@@ -77,6 +77,11 @@ type
 
   CSSOMString* = Str
 
+  EscapeMode* = enum
+    emAll # attribute chars plus single quote (non-standard but safest)
+    emAttribute # text chars plus double quote ("attribute mode" in spec)
+    emText # &, nbsp, <, > (default mode in spec)
+
 {.compile("cowstr.c", "").}
 
 # Forward declarations
@@ -103,13 +108,14 @@ proc add*(dst: var Growbuf; n: uint64)
 proc addUTF8*(res: var Growbuf; u: uint32)
 proc addUTF8*(res: var Growbuf; us: openArray[uint32])
 proc nextUTF8*(s: Str; i: var int): uint32
-proc addPercentEncode*(append: var Growbuf; s: Str; set: set[char];
-  spaceAsPlus = false)
+proc addPercentEncode(buf: var Growbuf; s: openArray[char]; set: set[char];
+  spaceAsPlus: bool)
 proc insert*(buf: var Growbuf; s: Str; i = 0)
 proc delete*(s: var Growbuf; slice: Slice[int])
 proc setLen*(buf: var Growbuf; len: int)
 proc setLenFill*(buf: var Growbuf; len: int; c: char)
 proc addHex*(buf: var Growbuf; u: uint8)
+proc addHtmlEscape*(buf: var Growbuf; s: openArray[char]; mode = emAll)
 
 # Memory management
 const
@@ -902,58 +908,41 @@ proc normalizeLF*(s: Str): Str =
   buf.toStr()
 
 proc percentEncode*(s: Str; set: set[char]; spaceAsPlus = false): Str =
-  var buf = initGrowbuf()
-  buf.addPercentEncode(s, set, spaceAsPlus)
-  buf.toStr()
-
-proc dqEscape*(s: Str): Str =
-  if '"' notin s:
+  let i = s.find(set)
+  if i < 0:
     return s
-  var buf = initGrowbufOfCap(s.len + 1)
-  for c in s:
-    if c == '"':
-      buf &= '\\'
-    buf &= c
+  var buf = initGrowbufOfCap(s.len + 2)
+  buf &= s.toOpenArray(0, i - 1)
+  buf.addPercentEncode(s.toOpenArray(i, s.high), set, spaceAsPlus)
   buf.toStr()
 
 proc cssEscape*(s: Str): Str =
-  if '\'' notin s:
+  let i = s.find('\'')
+  if i < 0:
     return s
   var buf = initGrowbufOfCap(s.len + 1)
-  for c in s:
+  buf &= s.toOpenArray(0, i - 1)
+  for c in s.toOpenArray(i, s.high):
     if c == '\'':
       buf &= '\\'
     buf &= c
   buf.toStr()
 
-type EscapeMode* = enum
-  emAll # attribute chars plus single quote (non-standard but safest)
-  emAttribute # text chars plus double quote ("attribute mode" in spec)
-  emText # &, nbsp, <, > (default mode in spec)
-
-proc htmlEscape*(s: openArray[char]; mode = emAll): Str =
-  var buf = initGrowbufOfCap(s.len)
-  var nbspMode = false
-  for c in s:
-    if nbspMode:
-      if c == '\xA0':
-        buf &= "&nbsp;"
-      else:
-        buf.addM('\xC2', c)
-      nbspMode = false
-      continue
-    case c
-    of '<': buf &= "&lt;"
-    of '>': buf &= "&gt;"
-    of '&': buf &= "&amp;"
-    of '\xC2': nbspMode = true
-    elif c == '"' and mode <= emAttribute: buf &= "&quot;"
-    elif c == '\'' and mode == emAll: buf &= "&apos;"
-    else: buf &= c
-  buf.toStr()
-
 proc htmlEscape*(s: Str; mode = emAll): Str =
-  s.toOpenArray().htmlEscape(mode)
+  var i = 0
+  let slen = s.len
+  while i < slen:
+    let c = s[i]
+    if c in {'<', '>', '&', '\xC2'} or mode <= emAttribute and c == '"' or
+        mode == emAll and c == '\'':
+      break
+    inc i
+  if i == slen:
+    return s
+  var buf = initGrowbufOfCap(slen + 3)
+  buf &= s.toOpenArray(0, i - 1)
+  buf.addHtmlEscape(s.toOpenArray(i, s.high), mode)
+  buf.toStr()
 
 proc getFileExt*(path: Str): Str =
   let n = path.rfind({'/', '.'})
@@ -1534,16 +1523,20 @@ const ComponentPercentEncodeSet* = UserInfoPercentEncodeSet +
 const ApplicationXWWWFormUrlEncodedSet* = ComponentPercentEncodeSet +
   {'!', '\''..')', '~'}
 
-proc addPercentEncode*(append: var Growbuf; s: Str; set: set[char];
-    spaceAsPlus = false) =
+proc addPercentEncode(buf: var Growbuf; s: openArray[char]; set: set[char];
+    spaceAsPlus: bool) =
   for c in s:
-    if spaceAsPlus and c == ' ':
-      append &= '+'
-    elif c notin set:
-      append &= c
+    if c notin set:
+      buf &= c
+    elif c == ' ' and spaceAsPlus:
+      buf &= '+'
     else:
-      append &= '%'
-      append.addHex(c)
+      buf &= '%'
+      buf.addHex(c)
+
+proc addPercentEncode*(buf: var Growbuf; s: Str; set: set[char];
+    spaceAsPlus = false) =
+  buf.addPercentEncode(s.toOpenArray(), set, spaceAsPlus)
 
 proc rfind*(buf: Growbuf; c: char; starti = 0): int =
   buf.toOpenArray().rfind(c, starti)
@@ -1589,6 +1582,25 @@ proc addBtoa*(s: var Growbuf; data: openArray[uint8]) =
 
 proc addBtoa*(s: var Growbuf; data: openArray[char]) =
   s.addBtoa(data.toOpenArrayByte(0, data.high))
+
+proc addHtmlEscape*(buf: var Growbuf; s: openArray[char]; mode = emAll) =
+  var nbspMode = false
+  for c in s:
+    if nbspMode:
+      if c == '\xA0':
+        buf &= "&nbsp;"
+      else:
+        buf.addM('\xC2', c)
+      nbspMode = false
+      continue
+    case c
+    of '<': buf &= "&lt;"
+    of '>': buf &= "&gt;"
+    of '&': buf &= "&amp;"
+    of '\xC2': nbspMode = true
+    elif c == '"' and mode <= emAttribute: buf &= "&quot;"
+    elif c == '\'' and mode == emAll: buf &= "&apos;"
+    else: buf &= c
 
 # for addV
 proc reserveAdd(buf: var Growbuf; len: csize_t) {.exportc: "cha_Growbuf_$1".} =
