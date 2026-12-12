@@ -41,13 +41,13 @@ jsClassDef(DOMRectReadOnly):
   jsget DOMRectReadOnly, width
   jsget DOMRectReadOnly, height
 
-  proc newDOMRectReadOnly(x = 0'f64; y = 0'f64; width = 0'f64; height = 0'f64):
-      DOMRectReadOnly {.jsctor.} =
-    jsNew DOMRectReadOnlyObj(x: x, y: y, width: width, height: height)
+  proc newDOMRectReadOnly(ctx: JSContext; x = 0'f64; y = 0'f64; width = 0'f64;
+      height = 0'f64): DOMRectReadOnly {.jsctor.} =
+    ctx.jsNew DOMRectReadOnlyObj(x: x, y: y, width: width, height: height)
 
-  proc fromRectReadOnly(other = DOMRectInit()): DOMRectReadOnly {.
-      jsstfunc: "fromRect".} =
-    newDOMRectReadOnly(other.x, other.y, other.width, other.height)
+  proc fromRectReadOnly(ctx: JSContext; other = DOMRectInit()): DOMRectReadOnly
+      {.jsstfunc: "fromRect".} =
+    ctx.newDOMRectReadOnly(other.x, other.y, other.width, other.height)
 
   proc left(rect: DOMRectReadOnly): float64 {.jsfget.} =
     return min(rect.x, rect.x + rect.width)
@@ -72,12 +72,12 @@ jsClassPublicDef(DOMRect):
   jsgetset DOMRect, width
   jsgetset DOMRect, height
 
-  proc newDOMRect*(x = 0'f64; y = 0'f64; width = 0'f64; height = 0'f64):
-      DOMRect {.jsctor.} =
-    jsNew DOMRectObj(x: x, y: y, width: width, height: height)
+  proc newDOMRect*(ctx: JSContext; x = 0'f64; y = 0'f64; width = 0'f64;
+      height = 0'f64): DOMRect {.jsctor.} =
+    ctx.jsNew DOMRectObj(x: x, y: y, width: width, height: height)
 
-  proc fromRect(other = DOMRectInit()): DOMRect {.jsstfunc.} =
-    newDOMRect(other.x, other.y, other.width, other.height)
+  proc fromRect(ctx: JSContext; other = DOMRectInit()): DOMRect {.jsstfunc.} =
+    ctx.newDOMRect(other.x, other.y, other.width, other.height)
 
 # DOMRectList
 jsClassPublicDef(DOMRectList):

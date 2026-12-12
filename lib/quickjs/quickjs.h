@@ -795,15 +795,14 @@ uint8_t *JS_GetRegExpBytecode(JSContext *ctx, JSValueConst obj, int *plen);
 JSValue JS_NewSymbol(JSContext *ctx, const char *description, JS_BOOL is_global);
 JSValue JS_NewPrivateSymbol(JSContext *ctx);
 
-void *JS_NewForeignObject(JSRuntime *rt, JSClassID class_id, size_t size);
+void *JS_NewForeignObject(JSContext *ctx, JSClassID class_id, size_t size);
+void *JS_NewForeignObjectRT(JSRuntime *rt, JSClassID class_id, size_t size);
 void *JS_DupForeignObject(JSRuntime *rt, void *p);
+JSContext *JS_GetForeignObjectRealm(JSRuntime *rt, void *p);
 void JS_MarkForeignObject(JSRuntime *rt, void *p, JS_MarkFunc mark_func);
 void JS_FreeForeignObject(JSRuntime *rt, void *p);
-void JS_FreeForeignObjectMemory(JSRuntime *rt, void *p);
-void *JS_GetForeignOpaque(JSRuntime *rt, void *p);
-void JS_SetForeignOpaque(JSRuntime *rt, void *p, JSValue val);
-uint32_t JS_GetForeignMagic(void *p);
-void JS_SetForeignMagic(void *p, uint32_t magic);
+JSValue JS_ForeignObjectToValue(JSContext *ctx, void *p, JSValueConst ctor,
+                                JS_BOOL *is_new);
 int JS_GetForeignObjectRefs(void *p); /* debug */
 JSClassID JS_GetForeignClassID(void *p);
 void *JS_AddForeignWeakRef(JSRuntime *rt, void *p);

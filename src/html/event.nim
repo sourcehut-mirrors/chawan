@@ -251,9 +251,9 @@ proc innerEventCreationSteps*(event: Event; eventInitDict: EventInit) =
   if eventInitDict.composed:
     event.flags.incl(efComposed)
 
-proc newEvent*(eventType: StaticAtom; target: EventTarget;
+proc newEvent*(ctx: JSContext; eventType: StaticAtom; target: EventTarget;
     bubbles, cancelable: bool): Event =
-  let event = jsNew EventObj(
+  let event = target.realm.jsNew EventObj(
     eventType: eventType.view(),
     target: target,
     currentTarget: target,
@@ -265,9 +265,9 @@ proc newEvent*(eventType: StaticAtom; target: EventTarget;
       event.flags.incl(efCancelable)
   event
 
-proc newTrustedEvent*(eventType: StaticAtom; target: EventTarget;
-    bubbles, cancelable: bool): Event =
-  let event = newEvent(eventType, target, bubbles, cancelable)
+proc newTrustedEvent*(ctx: JSContext; eventType: StaticAtom;
+    target: EventTarget; bubbles, cancelable: bool): Event =
+  let event = ctx.newEvent(eventType, target, bubbles, cancelable)
   if event != nil:
     event.flags.incl(efTrusted)
   event
@@ -282,9 +282,9 @@ jsClassPublicDef(Event):
   jsget Event, eventType, "type"
   jsget Event, eventPhase
 
-  proc newEvent(eventType: CAtom; eventInitDict = EventInit()): Event {.
-      jsctor.} =
-    let event = jsNew EventObj(eventType: eventType)
+  proc newEvent(ctx: JSContext; eventType: CAtom; eventInitDict = EventInit()):
+      Event {.jsctor.} =
+    let event = ctx.jsNew EventObj(eventType: eventType)
     if event != nil:
       event.innerEventCreationSteps(eventInitDict)
     return event
@@ -343,11 +343,11 @@ jsClassDef(CustomEvent):
 
   jsget CustomEvent, detail
 
-  proc newCustomEvent*(eventType: CAtom;
+  proc newCustomEvent*(ctx: JSContext; eventType: CAtom;
       eventInitDict: sink CustomEventInit = CustomEventInit(
         detail: trace(JS_NULL)
       )): CustomEvent {.jsctor.} =
-    let event = jsNew CustomEventObj(
+    let event = ctx.jsNew CustomEventObj(
       eventType: eventType,
       detail: move(eventInitDict.detail)
     )
@@ -368,11 +368,11 @@ jsClassDef(MessageEvent):
   jsget MessageEvent, data
   jsget MessageEvent, origin
 
-  proc newMessageEvent*(eventType: CAtom;
+  proc newMessageEvent*(ctx: JSContext; eventType: CAtom;
       eventInit: sink MessageEventInit = MessageEventInit(
         data: trace(JS_NULL)
       )): MessageEvent {.jsctor.} =
-    let event = jsNew MessageEventObj(
+    let event = ctx.jsNew MessageEventObj(
       eventType: eventType,
       data: move(eventInit.data),
       origin: move(eventInit.origin)
@@ -398,9 +398,9 @@ jsClassDef(SubmitEvent):
 
   jsget SubmitEvent, submitter
 
-  proc newSubmitEvent*(eventType: CAtom; eventInit = SubmitEventInit()):
-      SubmitEvent {.jsctor.} =
-    let event = jsNew SubmitEventObj(
+  proc newSubmitEvent*(ctx: JSContext; eventType: CAtom;
+      eventInit = SubmitEventInit()): SubmitEvent {.jsctor.} =
+    let event = ctx.jsNew SubmitEventObj(
       eventType: eventType,
       submitter: EventTarget(eventInit.submitter)
     )
@@ -431,9 +431,9 @@ jsClassDef(UIEvent):
   jsget UIEvent, detail
   jsget UIEvent, view
 
-  proc newUIEvent*(eventType: CAtom; eventInit = UIEventInit()): UIEvent
-      {.jsctor.} =
-    let event = jsNew UIEventObj(
+  proc newUIEvent*(ctx: JSContext; eventType: CAtom;
+      eventInit = UIEventInit()): UIEvent {.jsctor.} =
+    let event = ctx.jsNew UIEventObj(
       eventType: eventType,
       view: EventTarget(eventInit.view),
       detail: eventInit.detail
@@ -482,9 +482,9 @@ jsClassDef(MouseEvent):
   jsget MouseEvent, metaKey
   jsget MouseEvent, relatedTarget
 
-  proc newMouseEvent*(eventType: CAtom; eventInit = MouseEventInit()):
-      MouseEvent {.jsctor.} =
-    let event = jsNew MouseEventObj(
+  proc newMouseEvent*(ctx: JSContext; eventType: CAtom;
+      eventInit = MouseEventInit()): MouseEvent {.jsctor.} =
+    let event = ctx.jsNew MouseEventObj(
       eventType: eventType,
       view: EventTarget(eventInit.view),
       screenX: eventInit.screenX,
@@ -516,9 +516,9 @@ jsClassDef(InputEvent):
   jsget InputEvent, isComposing
   jsget InputEvent, inputType
 
-  proc newInputEvent*(eventType: CAtom; eventInit = InputEventInit()):
-      InputEvent {.jsctor.} =
-    let event = jsNew InputEventObj(
+  proc newInputEvent*(ctx: JSContext; eventType: CAtom;
+      eventInit = InputEventInit()): InputEvent {.jsctor.} =
+    let event = ctx.jsNew InputEventObj(
       eventType: eventType,
       view: EventTarget(eventInit.view),
       data: eventInit.data,
@@ -538,9 +538,9 @@ jsClassDef(ProgressEvent):
   jsget ProgressEvent, loaded
   jsget ProgressEvent, total
 
-  proc newProgressEvent(eventType: CAtom; init = ProgressEventInit()):
-      ProgressEvent {.jsctor.} =
-    let event = jsNew ProgressEventObj(
+  proc newProgressEvent(ctx: JSContext; eventType: CAtom;
+      init = ProgressEventInit()): ProgressEvent {.jsctor.} =
+    let event = ctx.jsNew ProgressEventObj(
       eventType: eventType,
       lengthComputable: init.lengthComputable,
       loaded: init.loaded,
@@ -552,7 +552,7 @@ jsClassDef(ProgressEvent):
 
 proc fireProgressEvent*(ctx: JSContext; target: EventTarget; name: StaticAtom;
     loaded, length: int64) =
-  let event = newProgressEvent(name.view(), ProgressEventInit(
+  let event = target.realm.newProgressEvent(name.view(), ProgressEventInit(
     loaded: float64(loaded),
     total: float64(length),
     lengthComputable: length != 0
@@ -573,9 +573,9 @@ jsClassDef(ToggleEvent):
   jsget ToggleEvent, oldState
   jsget ToggleEvent, newState
 
-  proc newToggleEvent*(eventType: CAtom; init = ToggleEventInit()): ToggleEvent
-      {.jsctor.} =
-    let event = jsNew ToggleEventObj(
+  proc newToggleEvent*(ctx: JSContext; eventType: CAtom;
+      init = ToggleEventInit()): ToggleEvent {.jsctor.} =
+    let event = ctx.jsNew ToggleEventObj(
       oldState: init.oldState,
       newState: init.newState,
       #TODO source
@@ -618,7 +618,8 @@ proc queueRecord*(observer: MutationObserver; target: EventTarget;
     t: MutationRecordType; name, namespace: CAtom; oldValue: StrNil;
     addedNodes, removedNodes: JSRootRef;
     previousSibling, nextSibling: EventTarget) =
-  let record = jsNew MutationRecordObj(
+  let realm = target.realm #TODO or maybe observer's realm?
+  let record = realm.jsNew MutationRecordObj(
     t: t,
     target: target,
     attributeName: name,
@@ -633,8 +634,9 @@ proc queueRecord*(observer: MutationObserver; target: EventTarget;
     observer.records.add(record)
 
 jsClassDef(MutationObserver):
-  proc newMutationObserver(callback: JSCallback): MutationObserver {.jsctor.} =
-    jsNew MutationObserverObj(callback: callback)
+  proc newMutationObserver(ctx: JSContext; callback: JSCallback):
+      MutationObserver {.jsctor.} =
+    ctx.jsNew MutationObserverObj(callback: callback)
 
   proc mark(rt: JSRuntime; this: MutationObserver; markFunc: JS_MarkFunc)
       {.jsmark.} =
@@ -971,8 +973,8 @@ jsClassPublicDef(EventTarget):
       of eltMutationObserver:
         rt.markObj(el.observer, markFunc)
 
-  proc newEventTarget(): EventTarget {.jsctor.} =
-    jsNew EventTargetObj()
+  proc newEventTarget(ctx: JSContext): EventTarget {.jsctor.} =
+    ctx.jsNew EventTargetObj()
 
   proc addEventListener*(ctx: JSContext; eventTarget: EventTarget;
       eventType: CAtom; callback: JSObjectNil;
@@ -1080,7 +1082,7 @@ jsClassDef(AbortSignal):
 
   proc abort(ctx: JSContext; reason = JS_UNDEFINED.vc): AbortSignal
       {.jsstfunc.} =
-    jsNew AbortSignalObj(reason: ctx.toSignalReason(reason))
+    ctx.jsNew AbortSignalObj(reason: ctx.toSignalReason(reason))
 
   proc throwIfAborted(ctx: JSContext; signal: AbortSignal): JSValue
       {.jsfunc.} =
@@ -1094,11 +1096,11 @@ jsClassDef(AbortSignal):
 jsClassDef(AbortController):
   jsget AbortController, signal
 
-  proc newAbortController*(): AbortController {.jsctor.} =
-    let signal = jsNew AbortSignalObj(reason: trace(JS_UNDEFINED))
+  proc newAbortController*(ctx: JSContext): AbortController {.jsctor.} =
+    let signal = ctx.jsNew AbortSignalObj(reason: trace(JS_UNDEFINED))
     if signal == nil:
       return AbortController(nil)
-    jsNew AbortControllerObj(signal: signal)
+    ctx.jsNew AbortControllerObj(signal: signal)
 
   proc abort*(ctx: JSContext; this: AbortController; reason = JS_UNDEFINED.vc):
       JSValue {.jsfunc.} =
@@ -1108,9 +1110,10 @@ jsClassDef(AbortController):
       #TODO dependent signals
       for step in signal.abortSteps:
         discard ?trace(ctx.call(step, JS_UNDEFINED.vc))
-      let event = newTrustedEvent(satAbort, signal.asEventTarget,
+      let event = ctx.newTrustedEvent(satAbort, signal.asEventTarget,
         bubbles = false, cancelable = false)
-      discard ctx.dispatch(signal.asEventTarget, event)
+      if event != nil:
+        discard ctx.dispatch(signal.asEventTarget, event)
     return JS_UNDEFINED
 
 proc addEventTarget*(ctx: JSContext): JSCode =

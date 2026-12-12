@@ -38,7 +38,7 @@ jsClassNameDef(JSTextDecoder, "TextDecoder"):
     if encoding in {csUnknown, csReplacement}:
       return JS_ThrowRangeError(ctx, "invalid encoding label")
     let errorMode = if options.fatal: demFatal else: demReplacement
-    return ctx.toJSNew(jsNew JSTextDecoderObj(
+    return ctx.toJSNew(ctx.jsNew JSTextDecoderObj(
       ignoreBOM: options.ignoreBOM,
       errorMode: errorMode,
       tdctx: initTextDecoderContext(encoding, errorMode),

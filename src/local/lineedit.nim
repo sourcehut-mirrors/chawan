@@ -221,14 +221,14 @@ proc windowChange*(edit: LineEdit; attrs: WindowAttributes) =
   edit.maxwidth = attrs.width - edit.promptw - 1
   edit.redraw = true
 
-proc readLine*(prompt, current: sink Str; termwidth: int; hide: bool;
-    hist: History; luctx: LUContext; update, resolve: sink JSCallback):
-    LineEdit =
+proc readLine*(ctx: JSContext; prompt, current: sink Str; termwidth: int;
+    hide: bool; hist: History; luctx: LUContext;
+    update, resolve: sink JSCallback): LineEdit =
   let promptw = prompt.width()
   let cursori = current.len
   # Skip the last history entry if it's identical to the input.
   let skipLast = hist.last != nil and hist.last.getText() == current
-  let edit = jsNew LineEditObj(
+  let edit = ctx.jsNew LineEditObj(
     prompt: prompt,
     promptw: promptw,
     text: current,

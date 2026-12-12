@@ -53,8 +53,9 @@ type
     box {.jsdefault.}: ResizeObserverBoxOptions
 
 jsClassDef(ResizeObserver):
-  proc newResizeObserver(callback: JSCallback): ResizeObserver {.jsctor.} =
-    jsNew ResizeObserverObj()
+  proc newResizeObserver(ctx: JSContext; callback: JSCallback): ResizeObserver
+      {.jsctor.} =
+    ctx.jsNew ResizeObserverObj()
 
   proc observe(this: ResizeObserver; target: Element;
       options = ResizeObserverOptions()) {.jsfunc.} =
@@ -299,7 +300,7 @@ proc newClient*(ctx: JSContext; loader: FileLoader; urandom: PosixStream):
     return Window(nil)
   if ctx.addCommonModules(window, url).isErr:
     return Window(nil)
-  window.document = newDocument(url, url.origin)
+  window.document = newDocument(ctx, url, url.origin)
   if window.document == nil:
     JS_ThrowOutOfMemory(ctx)
     return Window(nil)

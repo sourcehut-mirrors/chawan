@@ -181,26 +181,19 @@ proc toJS*[T: tuple](ctx: JSContext; t: T): JSValue =
 
 proc toJSRef0(ctx: JSContext; p: pointer; ctor: JSValueConst): JSValue =
   let rt = JS_GetRuntime(ctx)
-  let jsptr = JS_GetForeignOpaque(rt, p)
-  if jsptr != nil:
-    # a JSValue already points to this object.
-    if ctx.getOpaque().globalObj == p:
-      JS_FreeForeignObject(rt, p)
-      return JS_GetGlobalObject(ctx)
-    return JS_MKPTR(JS_TAG_OBJECT, jsptr)
-  let classid = JS_GetForeignClassID(p)
-  var jsObj0 = ctx.newObjectFromCtor(ctor, classid)
-  if jsObj0.isErr:
+  #TODO handle global in QJS
+  let realm = JS_GetForeignObjectRealm(rt, p)
+  if realm != nil and realm.getOpaque().globalObj == p:
     JS_FreeForeignObject(rt, p)
+    return JS_GetGlobalObject(ctx)
+  var isNew: JS_BOOL
+  let val = JS_ForeignObjectToValue(ctx, p, ctor, isNew)
+  if JS_IsException(val.vc):
     return JS_EXCEPTION
-  let jsObj = JSObject(move(jsObj0))
-  # Set the opaque first, before GC has a chance to run.
-  JS_SetForeignOpaque(rt, p, JSValue(jsObj.value))
-  JS_SetOpaque(jsObj.value, p)
-  # We are constructing a new JS object, so we must add unforgeable properties
-  # here.
-  ?ctx.setUnforgeable(jsObj, classid)
-  return jsObj.toJSValue()
+  if isNew != 0:
+    ?ctx.setUnforgeable(cast[JSObject](JS_VALUE_GET_PTR(val.vc)),
+      JS_GetForeignClassID(p))
+  return val
 
 proc toJSRef(ctx: JSContext; p: pointer): JSValue =
   if p == nil:
@@ -209,6 +202,9 @@ proc toJSRef(ctx: JSContext; p: pointer): JSValue =
 
 proc toJSRefNew(ctx: JSContext; p: pointer; ctor: JSValueConst): JSValue =
   if p == nil:
+    #TODO throwing the exception from JS_NewForeignObject would be cleaner,
+    # but then we'd have to propagate the exception to the calling context
+    # somehow...
     return JS_ThrowOutOfMemory(ctx)
   ctx.toJSRef0(p, ctor)
 

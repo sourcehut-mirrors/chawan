@@ -103,7 +103,7 @@ proc storageAutoInitGetter(ctx: JSContext; this: JSValueConst; argc: cint;
     return JS_ThrowTypeErrorInvalidClass(ctx, ctxOpaque.gclass)
   # data[0] is object
   if JS_IsUndefined(func_data[0].vc):
-    let storage = jsNew StorageObj()
+    let storage = ctx.jsNew StorageObj()
     let obj = ctx.toJSNew(storage)
     if JS_IsException(obj.vc):
       return JS_EXCEPTION
@@ -138,10 +138,10 @@ jsClassDef(StorageEvent):
   jsget StorageEvent, url
   jsget StorageEvent, storageArea
 
-  proc newStorageEvent(eventType: CAtom;
+  proc newStorageEvent(ctx: JSContext; eventType: CAtom;
       eventInitDict: sink StorageEventInit = StorageEventInit()):
       StorageEvent {.jsctor.} =
-    let event = jsNew StorageEventObj(
+    let event = ctx.jsNew StorageEventObj(
       key: move(eventInitDict.key),
       oldValue: move(eventInitDict.oldValue),
       newValue: move(eventInitDict.newValue),

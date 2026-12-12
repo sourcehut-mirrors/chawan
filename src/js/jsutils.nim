@@ -491,6 +491,8 @@ proc newGetterFunctionData*(ctx: JSContext; fun: JSCFunctionData;
 proc callUserObject*(ctx: JSContext; callback: JSObject; name: JSStrRef;
     this, arg: JSValueConst): JSValue =
   #TODO switch the context as the spec mandates
+  # I guess the main thing is that if callback has a backing platform
+  # object we must switch the realm to that?
   #TODO handle incumbent object
   let rt = JS_GetRuntime(ctx)
   let inScript = rt.getOpaque().inScript

@@ -74,7 +74,7 @@ proc finish(builder: ChaDOMBuilder) =
 proc restart*(wrapper: HTML5ParserWrapper; charset: Charset) =
   let builder = wrapper.builder
   let oldDocument = move(builder.document)
-  let document = newDocument(oldDocument.url, oldDocument.origin)
+  let document = newDocument(builder.ctx, oldDocument.url, oldDocument.origin)
   document.charset = charset
   oldDocument.setActiveParser(nil)
   document.setActiveParser(wrapper)
@@ -253,13 +253,13 @@ proc newChaDOMBuilder(url: URL; window: Window; confidence: CharsetConfidence;
     ChaDOMBuilder =
   if url == nil:
     return nil
-  let document = newDocument(url, url.origin)
+  let document = newDocument(ctx, url, url.origin)
   if document == nil:
     return nil
   document.quirksMode = quirksMode
   document.charset = charset
   document.contentType = satTextHtml
-  document.customElements = newCustomElementRegistry()
+  document.customElements = ctx.newCustomElementRegistry()
   if document.customElements == nil:
     return nil
   if window != nil:
@@ -311,7 +311,7 @@ proc parseHTMLFragment(ctx: JSContext; element: Element; s: openArray[char]):
 
 proc newHTML5ParserWrapper*(window: Window; url: URL;
     confidence: CharsetConfidence; charset: Charset): HTML5ParserWrapper =
-  let builder = newChaDOMBuilder(url, window, confidence, window.jsctx,
+  let builder = newChaDOMBuilder(url, window, confidence, window.realm,
     charset)
   if builder == nil:
     return nil

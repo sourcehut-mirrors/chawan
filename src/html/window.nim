@@ -130,7 +130,6 @@ type
     event: Event
     settings*: EnvironmentSettings
     loader*: FileLoader
-    jsctx*: JSContext
     internalDocument*: EventTarget
     timeouts*: TimeoutState
     importMapsAllowed*: bool
@@ -387,7 +386,7 @@ jsClassDef(PermissionStatus):
 # Permissions
 proc denyPermissionJob(ctx: JSContext; env: JSTaskEnv): Opt[void] =
   let env = PermissionEnv(env)
-  let obj = ?trace(ctx.toJSNew(jsNew PermissionStatusObj(
+  let obj = ?trace(ctx.toJSNew(ctx.jsNew PermissionStatusObj(
     name: move(env.name).asStr,
     state: psDenied
   )))
@@ -765,8 +764,8 @@ jsClassDef(Performance):
     discard ?ctx.fromJSGetProp(init, "detail", detail)
     let record = ?ctx.serialize(detail.vc)
     let detail2 = ?trace(ctx.deserialize(record))
-    #TODO construct with this's current realm
-    let mark = jsNew PerformanceMarkObj(
+    let realm = this.realm
+    let mark = realm.jsNew PerformanceMarkObj(
       id: this.getEntryId(),
       name: name,
       startTime: startTime,
@@ -807,6 +806,10 @@ proc getWindow*(ctx: JSContext): Window =
 
 proc getOrigin(ctx: JSContext): Origin {.exportc: "cha_$1".} =
   ctx.getGlobal().settings.origin
+
+template jsctx*(window: Window): JSContext =
+  #TODO remove
+  window.realm
 
 proc setEvent(ctx: JSContext; event: Event): Event {.exportc: "cha_$1".} =
   let window = ctx.getWindow()
@@ -883,7 +886,7 @@ proc navigate*(window: Window; url: URL) =
 
 proc logException*(window: Window; url: URL) =
   window.console.error(str("Exception in document"), url.toStr(),
-    window.jsctx.getExceptionMsg())
+    window.realm.getExceptionMsg())
 
 proc sheetLoaded*(window: Window) =
   inc window.loadedSheetNum
@@ -904,12 +907,13 @@ proc fireEvent*(ctx: JSContext; event: Event; target: EventTarget) =
   discard ctx.dispatch(target, event)
 
 proc fireEvent*(window: Window; event: Event; target: EventTarget) =
-  window.jsctx.fireEvent(event, target)
+  window.realm.fireEvent(event, target)
 
 proc fireEvent*(window: Window; name: StaticAtom; target: EventTarget;
     bubbles, cancelable: bool) =
-  let event = newTrustedEvent(name, target, bubbles, cancelable)
-  window.fireEvent(event, target)
+  let event = target.realm.newTrustedEvent(name, target, bubbles, cancelable)
+  if event != nil:
+    window.fireEvent(event, target)
 
 #TODO CORS: get prototype proxy
 proc setLocation(ctx: JSContext; window: Window; s: Str): JSValue =
@@ -950,7 +954,7 @@ type PostMessageEnv {.final.} = ref object of JSTaskEnv
 
 proc postMessageJob(ctx: JSContext; env: JSTaskEnv): Opt[void] =
   let env = PostMessageEnv(env)
-  let event = newMessageEvent(satMessage.view(),
+  let event = ctx.newMessageEvent(satMessage.view(),
     MessageEventInit(data: move(env.data)))
   if event != nil:
     let window = ctx.getWindow()
@@ -983,12 +987,20 @@ jsClassDef(Window):
     if window.history != nil:
       window.history.clear()
     window.settings.moduleMap.clear(rt)
+    let ctx = window.realm
+    let opaque = ctx.getOpaque()
+    if opaque != nil:
+      JS_SetContextOpaque(ctx, nil) # unset in case it's accessed in finalizers
+      rt.freeContextOpaque(opaque)
 
   proc mark(rt: JSRuntime; window: Window; markFunc: JS_MarkFunc) {.jsmark.} =
     rt.mark(window.settings.moduleMap, markFunc)
     for it in window.pendingCanvasCtls:
       rt.markObj(it, markFunc)
     rt.mark(window.timeouts, markFunc)
+    let opaque = window.realm.getOpaque()
+    if opaque != nil:
+      rt.mark(opaque, markFunc)
 
   proc fetch(ctx: JSContext; window: Window; input: JSValueConst;
       init = JS_UNDEFINED.vc): JSValue {.jsfunc.} =
@@ -1084,7 +1096,7 @@ jsClassDef(Window):
   proc postMessage(ctx: JSContext; window: Window; value: JSValueConst):
       Opt[void] {.jsfunc.} =
     let s = ?ctx.serialize(value)
-    let ctx = window.jsctx # target realm
+    let ctx = window.realm # target realm
     let data = ?trace(ctx.deserialize(s))
     ctx.queueTask(jtsPostMessage, postMessageJob, PostMessageEnv(data: data))
 
@@ -1112,15 +1124,16 @@ jsClassDef(Window):
     let matches = mqlist.applies(window.settings.scriptAttrsp,
       window.settings.scripting, window.settings.headless,
       window.settings.contentType)
-    jsNew MediaQueryListObj(
+    window.realm.jsNew MediaQueryListObj(
       matches: matches,
       media: mqlist.toStr()
     )
 
-  proc getPerformance(ctx: JSContext; window: Window): JSValue {.
+  proc getPerformance(window: Window): JSValue {.
       jsrfget: "performance".} =
+    let ctx = window.realm
     if window.internalPerformance == nil:
-      window.internalPerformance = jsNew PerformanceObj(
+      window.internalPerformance = ctx.jsNew PerformanceObj(
         timeOrigin: window.timeOrigin,
         scripting: window.settings.scripting
       )
@@ -1216,8 +1229,7 @@ proc newWindow*(ctx: JSContext; scripting: ScriptingMode;
     urandom: sink PosixStream; imageTypes: MimeTypesImages;
     userAgent, referrer, contentType: Str; history: sink History): Window =
   let console = newConsole(chaStderr)
-  jsNew WindowObj(
-    jsctx: ctx,
+  ctx.jsNew WindowObj(
     console: console,
     loader: loader,
     settings: EnvironmentSettings(

@@ -84,12 +84,13 @@ proc checkMap(this: SelectBuilder; ctx: JSContext): Opt[void] =
 
 jsClassDef(SelectBuilder):
   # public
-  proc newSelectBuilder(map: ActionMap; options: sink seq[SelectOption] = @[];
-      selected = -1): SelectBuilder {.jsctor.} =
-    let map = newActionMap(map)
+  proc newSelectBuilder(ctx: JSContext; map: ActionMap;
+      options: sink seq[SelectOption] = @[]; selected = -1): SelectBuilder
+      {.jsctor.} =
+    let map = ctx.newActionMap(map)
     if map == nil:
       return SelectBuilder(nil)
-    jsNew SelectBuilderObj(
+    ctx.jsNew SelectBuilderObj(
       map: map,
       options: move(options),
       selected: selected,
@@ -532,7 +533,7 @@ jsClassPublicDef(Select):
 
   proc newSelect(ctx: JSContext; builder: SelectBuilder;
       x, y, width, height: int; finish: JSCallback): Select {.jsctor.} =
-    let select = jsNew SelectObj(
+    let select = ctx.jsNew SelectObj(
       selected: builder.selected,
       x: x,
       y: y,

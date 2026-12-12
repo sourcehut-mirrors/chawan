@@ -693,16 +693,17 @@ proc JS_NewSymbol*(ctx: JSContext; description: cstringConst;
   is_global: JS_BOOL): JSValue
 
 # cha extensions - unstable API!
-proc JS_NewForeignObject*(rt: JSRuntime; classId: JSClassID; size: csize_t):
+proc JS_NewForeignObject*(ctx: JSContext; classId: JSClassID; size: csize_t):
+  pointer
+proc JS_NewForeignObjectRT*(rt: JSRuntime; classId: JSClassID; size: csize_t):
   pointer
 proc JS_DupForeignObject*(rt: JSRuntime; p: pointer): pointer
+proc JS_GetForeignObjectRealm*(rt: JSRuntime; p: pointer): JSContext
 proc JS_MarkForeignObject*(rt: JSRuntime; p: pointer; mark_func: JS_MarkFunc)
 proc JS_FreeForeignObject*(rt: JSRuntime; p: pointer)
-proc JS_FreeForeignObjectMemory*(rt: JSRuntime; p: pointer)
-proc JS_FreeForeignObjectGC*(rt: JSRuntime; p: pointer)
 proc JS_GetForeignClassID*(p: pointer): JSClassID
-proc JS_GetForeignOpaque*(rt: JSRuntime; p: pointer): pointer
-proc JS_SetForeignOpaque*(rt: JSRuntime; p: pointer; val: JSValue)
+proc JS_ForeignObjectToValue*(ctx: JSContext; p: pointer; ctor: JSValueConst;
+  is_new: var JS_BOOL): JSValue
 proc JS_GetForeignObjectRefs*(p: pointer): cint {.importc.}
 proc JS_AddForeignWeakRef*(rt: JSRuntime; p: pointer): pointer
 proc JS_RemoveForeignWeakRef*(rt: JSRuntime; p: pointer)

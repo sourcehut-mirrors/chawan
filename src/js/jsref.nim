@@ -85,11 +85,47 @@ template asRootRef*[T: JSRootObj](r: JSRef[T]): JSRootRef =
 template markObj*[T](rt: JSRuntime; r: JSRef[T]; markFunc: JS_MarkFunc) =
   JS_MarkForeignObject(rt, dotGet(ptr T, r), markFunc)
 
+template realm*[T](r: JSRef[T]): JSContext =
+  JS_GetForeignObjectRealm(globalRuntime, dotGet(ptr T, r))
+
+proc jsNew0(ctx: JSContext; p: ptr pointer; class: JSClassID; size: csize_t) =
+  chaDebugAssert class != JS_INVALID_CLASS_ID
+  p[] = JS_NewForeignObject(ctx, class, size)
+
+template jsNewOf*[T](ctx: JSContext; x: T; classid: JSClassID): JSRef[T] =
+  ## Create a new JSForeignObject with a specific classid.  Useful if you
+  ## want to instantiate a fake subclass.
+  # Can't noinit, because p can be hoisted up by Nim's asinine codegen.
+  # Simply assigning to a pointer doesn't work either as that would result
+  # in a dup at the end (i.e., once we cast to JSRef).
+  var r: JSRef[T]
+  jsNew0(ctx, cast[ptr pointer](addr r), classid, csize_t(sizeof(T)))
+  if r != nil:
+    # Assign x to a temporary, copy it to the pointer, then inhibit its
+    # destruction.  Effectively this is the same as storing it there,
+    # but it avoids an unnecessary =destroy call.
+    var y = x
+    copyMem(cast[ptr T](r), addr y, sizeof(T))
+    # inhibit destroy
+    {.cast(raises: []).}:
+      wasMoved(y)
+  r
+
+template jsNew*[T](ctx: JSContext; x: T): JSRef[T] =
+  ## Create a new JSForeignObject.  The class id is derived from the
+  ## getClassID procedure, so to use this before the class definition,
+  ## you have to forward-declare getClassID.
+  ##
+  ## In general, this should be used for objects that aren't immediately
+  ## converted to JS.
+  mixin getClassID
+  ctx.jsNewOf(x, getClassID(JSRef[T]))
+
 proc jsNew0(p: ptr pointer; class: JSClassID; size: csize_t) =
   chaDebugAssert class != JS_INVALID_CLASS_ID
-  p[] = JS_NewForeignObject(globalRuntime, class, size)
+  p[] = JS_NewForeignObjectRT(globalRuntime, class, size)
 
-template jsNewOf*[T](x: T; classid: JSClassID): JSRef[T] =
+template jsNewOf[T](x: T; classid: JSClassID): JSRef[T] =
   ## Create a new JSForeignObject with a specific classid.  Useful if you
   ## want to instantiate a fake subclass.
   # Can't noinit, because p can be hoisted up by Nim's asinine codegen.
@@ -109,9 +145,8 @@ template jsNewOf*[T](x: T; classid: JSClassID): JSRef[T] =
   r
 
 template jsNew*[T](x: T): JSRef[T] =
-  ## Create a new JSForeignObject.  The class id is derived from the
-  ## getClassID procedure, so to use this before the class definition,
-  ## you have to forward-declare getClassID.
+  ## Like jsNew, but does not take a context.  toJS will set the [[Realm]]
+  ## field to the invoking procedure's context instead.
   mixin getClassID
   jsNewOf(x, getClassID(JSRef[T]))
 

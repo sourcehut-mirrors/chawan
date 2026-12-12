@@ -171,11 +171,12 @@ proc loadSVG*(window: Window; svg: SVGSVGElement) =
   loader.close(svgres)
 
 # etc.
-proc newSVGElementInternal(tagType: TagType): Element {.exportc: "cha_$1".} =
+proc newSVGElementInternal(ctx: JSContext; tagType: TagType): Element {.
+    exportc: "cha_$1".} =
   if tagType == ttSvg:
-    (jsNew SVGSVGElementObj()).asElement
+    (ctx.jsNew SVGSVGElementObj()).asElement
   else:
-    (jsNew SVGElementObj()).asElement
+    (ctx.jsNew SVGElementObj()).asElement
 
 proc addXMLModule*(ctx: JSContext): JSCode =
   ?ctx.registerClass(SVGAnimatedStringDef)

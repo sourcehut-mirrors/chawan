@@ -557,7 +557,7 @@ proc main() =
   let code = main2(ctx, loaderSockVec, pagerPid, forkserver)
   deinitCAtomFactory()
   ctx.logPromises(chaStderr)
-  ctx.free()
+  JS_FreeContext(ctx)
   rt.free()
   quit(code)
 

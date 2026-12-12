@@ -114,7 +114,7 @@ proc create2DContext*(loader: FileLoader; target: EventTarget;
     w.swrite(pcSetDimensions)
     w.swrite(bitmap.width)
     w.swrite(bitmap.height)
-  let ctx2d = jsNew CanvasRenderingContext2DObj(
+  let ctx2d = target.realm.jsNew CanvasRenderingContext2DObj(
     bitmap: bitmap,
     canvas: target,
     ps: ps,
@@ -369,10 +369,10 @@ jsClassDef(CanvasRenderingContext2D):
     ctx.strokeText(text, vec.x, vec.y, ctx.state.strokeStyle,
       ctx.state.textAlign)
 
-  proc measureText(ctx: CanvasRenderingContext2D; text: DOMString): TextMetrics
-      {.jsfunc.} =
+  proc measureText(ctx: JSContext; ctx2d: CanvasRenderingContext2D;
+      text: DOMString): TextMetrics {.jsfunc.} =
     let tw = text.asStr.width()
-    return jsNew TextMetricsObj(
+    ctx.jsNew TextMetricsObj(
       width: 8 * float64(tw),
       actualBoundingBoxLeft: 0,
       actualBoundingBoxRight: 8 * float64(tw),

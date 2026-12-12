@@ -7,6 +7,7 @@ import css/lunit
 import html/dom
 import html/domrect
 import js/jsref
+import js/quickjs
 import utils/cowstr
 
 type
@@ -329,8 +330,8 @@ proc resetState*(box: BlockBox) =
 
 const DefaultClipBox* = ClipBox(send: offset(LUnit.high, LUnit.high))
 
-proc newDOMRect(offset: Offset; size: Size): DOMRect =
-  newDOMRect(
+proc newDOMRect(ctx: JSContext; offset: Offset; size: Size): DOMRect =
+  ctx.newDOMRect(
     offset.x.toFloat64(),
     offset.y.toFloat64(),
     size.w.toFloat64(),
@@ -340,27 +341,28 @@ proc newDOMRect(offset: Offset; size: Size): DOMRect =
 template element*(box: CSSBox): Element =
   box.elementRef[]
 
-proc getClientRects(res: var seq[DOMRect]; box: CSSBox;
+proc getClientRects(res: var seq[DOMRect]; ctx: JSContext; box: CSSBox;
     firstOnly, blockOnly: bool) =
   if box of BlockBox:
     let box = BlockBox(box)
-    res.add(newDOMRect(box.render.offset, box.state.size))
+    res.add(ctx.newDOMRect(box.render.offset, box.state.size))
   elif not blockOnly:
     let ibox = InlineBox(box)
     for area in ibox.state.areas:
       let offset = ibox.render.offset - ibox.state.startOffset + area.offset
-      res.add(newDOMRect(offset, area.size))
+      res.add(ctx.newDOMRect(offset, area.size))
       if firstOnly:
         break
     for it in ibox.children:
       if it.element == box.element and it of InlineBox:
-        res.getClientRects(it, firstOnly, false)
+        res.getClientRects(ctx, it, firstOnly, false)
 
-proc getClientRects(element: Element; firstOnly, blockOnly: bool):
-    seq[DOMRect] {.exportc: "cha_$1".} =
+proc getClientRects(element: Element; firstOnly, blockOnly: bool): seq[DOMRect]
+    {.exportc: "cha_$1".} =
   var rects: seq[DOMRect] = @[]
   if element.box != nil:
-    rects.getClientRects(CSSBox(element.box), firstOnly, blockOnly)
+    rects.getClientRects(element.realm, CSSBox(element.box), firstOnly,
+      blockOnly)
   rects
 
 # Currently, getBitmap and getImageBitmap is effectively the same.

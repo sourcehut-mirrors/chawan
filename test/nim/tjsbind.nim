@@ -6,6 +6,7 @@ import std/unittest
 import js/fromjs
 import js/jsbind
 import js/jsnull
+import js/jsopaque
 import js/jspropenumlist
 import js/jsref
 import js/jstypes
@@ -25,6 +26,12 @@ proc evalConvert(ctx: JSContext; code: Str; file = cstring("<input>");
     return err(ctx.getExceptionMsg())
   # All ok; return the converted object.
   ok(res)
+
+proc free(ctx: JSContext) =
+  # also dealloc context opaque
+  let rt = JS_GetRuntime(ctx)
+  rt.freeContextOpaque(ctx.getOpaque())
+  JS_FreeContext(ctx)
 
 proc testHelloWorld() =
   let rt = newGlobalJSRuntime()

@@ -352,12 +352,12 @@ jsClassDef(Response):
       return err()
     return ok(newResponse(Request(nil), nil, -1))
 
-  proc makeNetworkError*(): Response {.jsstfunc: "error".} =
+  proc makeNetworkError*(ctx: JSContext): Response {.jsstfunc: "error".} =
     #TODO use "create" function
     let headers = newHeaders(hgImmutable)
     if headers == nil:
       return Response(nil)
-    jsNew ResponseObj(
+    ctx.jsNew ResponseObj(
       responseType: rtError,
       status: 0,
       headers: headers,

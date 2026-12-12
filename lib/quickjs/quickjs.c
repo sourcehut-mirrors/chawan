@@ -315,6 +315,11 @@ typedef struct {
 
 /* end JS Malloc */
 
+typedef struct JSContextEntry {
+    JSContext *ctx;
+    int free_next;
+} JSContextEntry;
+
 struct JSRuntime {
     JSMallocContext malloc_ctx;
     const char *rt_info;
@@ -330,7 +335,11 @@ struct JSRuntime {
     int class_count;    /* size of class_array */
     JSClass *class_array;
 
-    struct list_head context_list; /* list of JSContext.link */
+    int context_array_size; /* size of context_array */
+    int context_count; /* last used context */
+    int context_free_head; /* first unused context id (or -1) */
+    JSContextEntry *context_array;
+    uint16_t *context_free_list; /* same size as context_array */
     /* list of JSGCObjectHeader.link. List of allocated GC objects (used
        by the garbage collector) */
     struct list_head gc_obj_list;
@@ -517,10 +526,11 @@ typedef enum {
 struct JSContext {
     JSGCObjectHeader header; /* must come first */
     JSRuntime *rt;
-    struct list_head link;
 
     uint16_t binary_object_count;
     int binary_object_size;
+
+    int context_idx; /* index in context_array */
     
     JSShape *array_shape;   /* initial shape for Array objects */
     JSShape *arguments_shape;  /* shape for arguments objects */
@@ -1012,6 +1022,7 @@ struct JSObject {
     uint8_t has_immutable_prototype : 1; /* cannot modify the prototype */
     uint8_t tmp_mark : 1; /* used in JS_WriteObjectRec() */
     uint8_t is_HTMLDDA : 1; /* specific annex B IsHtmlDDA behavior */
+    uint8_t is_foreign_wrapper : 1; /* foreign wrapper object */
     uint16_t class_id; /* see JS_CLASS_x */
     /* count the number of weak references to this object. The object
        structure is freed only if header.ref_count = 0 and
@@ -1106,7 +1117,8 @@ typedef struct JSMapState {
 typedef struct JSForeignObject {
     JSGCObjectHeader header;
     uint16_t class_id;
-    uint16_t unused;
+    uint16_t realm_idx; /* realm's idx in context_array - 1, or 0 if no realm
+                           XXX: always associate a realm on construction */
     /* works like JSObject, except we don't keep track of the refs
        themselves */
     uint32_t weakref_count;
@@ -1183,6 +1195,7 @@ static JSValue JS_InvokeFree(JSContext *ctx, JSValue this_val, JSAtom atom,
                              int argc, JSValueConst *argv);
 static __exception int JS_ToArrayLengthFree(JSContext *ctx, uint32_t *plen,
                                             JSValue val, BOOL is_array_ctor);
+static JSContext *JS_GetFunctionRealm(JSContext *ctx, JSValueConst func_obj);
 static JSValue JS_EvalObject(JSContext *ctx, JSValueConst this_obj,
                              JSValueConst val, int flags, int scope_idx);
 JSValue __attribute__((format(printf, 2, 3))) JS_ThrowInternalError(JSContext *ctx, const char *fmt, ...);
@@ -1418,6 +1431,10 @@ static int typed_array_init(JSContext *ctx, JSValueConst obj,
                             BOOL track_rab);
 static int js_get_timezone_offset_def(void *opaque, int64_t time);
 
+static void free_foreign_object_memory(JSRuntime *rt, JSForeignObject *obj,
+                                       JSGCObjectHeader *gh);
+static JSForeignObject *js_data_to_foreign(void *p);
+static JSContext *js_get_foreign_realm(JSRuntime *rt, JSForeignObject *obj);
 
 static const JSClassExoticMethods js_arguments_exotic_methods;
 static const JSClassExoticMethods js_string_exotic_methods;
@@ -2194,7 +2211,7 @@ JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
     rt->malloc_gc_threshold = 256 * 1024;
     rt->get_timezone_offset = js_get_timezone_offset_def;
 
-    init_list_head(&rt->context_list);
+    rt->context_free_head = -1;
     init_list_head(&rt->gc_obj_list);
     init_list_head(&rt->gc_zero_ref_count_list);
     rt->gc_phase = JS_GC_PHASE_NONE;
@@ -2655,6 +2672,7 @@ void JS_FreeRuntime(JSRuntime *rt)
     js_free_rt(rt, rt->atom_array);
     js_free_rt(rt, rt->atom_hash);
     js_free_rt(rt, rt->shape_hash);
+    js_free_rt(rt, rt->context_array);
 #ifdef DUMP_LEAKS
     if (!list_empty(&rt->string_list)) {
         if (rt->rt_info) {
@@ -2704,7 +2722,7 @@ void JS_FreeRuntime(JSRuntime *rt)
 JSContext *JS_NewContextRaw(JSRuntime *rt)
 {
     JSContext *ctx;
-    int i;
+    int i, idx;
 
     ctx = js_mallocz_rt(rt, sizeof(JSContext));
     if (!ctx)
@@ -2718,8 +2736,39 @@ JSContext *JS_NewContextRaw(JSRuntime *rt)
         js_free_rt(rt, ctx);
         return NULL;
     }
+
+    if (rt->context_free_head >= 0) {
+        idx = rt->context_free_head;
+        rt->context_free_head = rt->context_array[idx].free_next;
+    } else {
+        if (rt->context_count + 1 >= 65535) {
+            /* cannot add without overflowing realm_idx in JSForeignObject */
+            js_free_rt(rt, ctx);
+            return NULL;
+        }
+        if (rt->context_count + 1 > rt->context_array_size) {
+            JSContextEntry *new_array;
+            int new_size;
+
+            new_size = max_int(rt->context_count + 1,
+                               rt->context_array_size * 2 / 3);
+            new_array = js_realloc_rt(rt, rt->context_array,
+                                      new_size * sizeof(*new_array));
+            if (!new_array) {
+                js_free_rt(rt, ctx);
+                return NULL;
+            }
+            rt->context_array = new_array;
+            rt->context_array_size = new_size;
+        }
+        idx = rt->context_count;
+        rt->context_count++;
+    }
+    rt->context_array[idx].ctx = ctx;
+    rt->context_array[idx].free_next = -1;
+    ctx->context_idx = idx;
+
     ctx->rt = rt;
-    list_add_tail(&ctx->link, &rt->context_list);
     for(i = 0; i < rt->class_count; i++)
         ctx->class_proto[i] = JS_NULL;
     ctx->array_ctor = JS_NULL;
@@ -2964,7 +3013,12 @@ void JS_FreeContext(JSContext *ctx)
     js_free_shape_null(ctx->rt, ctx->regexp_shape);
     js_free_shape_null(ctx->rt, ctx->regexp_result_shape);
 
-    list_del(&ctx->link);
+    rt->context_array[ctx->context_idx].ctx = NULL;
+    rt->context_array[ctx->context_idx].free_next = rt->context_free_head;
+    rt->context_free_head = ctx->context_idx;
+    for (; rt->context_free_head == rt->context_count; rt->context_count--)
+        rt->context_free_head = rt->context_array[rt->context_free_head].free_next;
+
     remove_gc_object(&ctx->header);
     js_free_rt(ctx->rt, ctx);
 }
@@ -4036,7 +4090,6 @@ static int JS_NewClass1(JSRuntime *rt, JSClassID class_id,
 {
     int new_size, i;
     JSClass *cl, *new_class_array;
-    struct list_head *el;
 
     if (class_id >= (1 << 16))
         return -1;
@@ -4045,13 +4098,17 @@ static int JS_NewClass1(JSRuntime *rt, JSClassID class_id,
         return -1;
 
     if (class_id >= rt->class_count) {
+        int j;
         new_size = max_int(JS_CLASS_INIT_COUNT,
                            max_int(class_id + 1, rt->class_count * 3 / 2));
 
         /* reallocate the context class prototype array, if any */
-        list_for_each(el, &rt->context_list) {
-            JSContext *ctx = list_entry(el, JSContext, link);
+        for (j = 0; j < rt->context_count; j++) {
+            JSContext *ctx;
             JSValue *new_tab;
+            ctx = rt->context_array[j].ctx;
+            if (!ctx)
+                continue;
             new_tab = js_realloc_rt(rt, ctx->class_proto,
                                     sizeof(ctx->class_proto[0]) * new_size);
             if (!new_tab)
@@ -6014,6 +6071,7 @@ static JSValue JS_NewObjectFromShape(JSContext *ctx, JSShape *sh, JSClassID clas
     p->has_immutable_prototype = 0;
     p->tmp_mark = 0;
     p->is_HTMLDDA = 0;
+    p->is_foreign_wrapper = 0;
     p->weakref_count = 0;
     p->u.opaque = NULL;
     p->shape = sh;
@@ -6776,6 +6834,18 @@ static void free_object(JSRuntime *rt, JSObject *p)
     if (finalizer)
         (*finalizer)(rt, JS_MKPTR(JS_TAG_OBJECT, p));
 
+    if (p->is_foreign_wrapper) {
+        JSForeignObject *obj = js_data_to_foreign(p->u.opaque);
+        JSContext *realm;
+
+        realm = js_get_foreign_realm(rt, obj);
+        if (realm) {
+            JS_FreeContext(realm);
+            obj->realm_idx = 0;
+        }
+        free_foreign_object_memory(rt, obj, &p->header);
+    }
+
     /* fail safe */
     p->class_id = 0;
     p->u.opaque = NULL;
@@ -6808,6 +6878,17 @@ static inline JSGCObjectHeader *js_foreign_opaque(JSForeignObject *obj)
     return (JSGCObjectHeader *)obj->header.link.next;
 }
 
+static JSContext *js_get_foreign_realm(JSRuntime *rt, JSForeignObject *obj)
+{
+    int idx;
+
+    if (!obj->realm_idx)
+        return NULL;
+    idx = obj->realm_idx - 1;
+    assert(idx < rt->context_count);
+    return rt->context_array[idx].ctx;
+}
+
 static void free_foreign_object_memory(JSRuntime *rt, JSForeignObject *obj,
                                        JSGCObjectHeader *gh)
 {
@@ -6836,11 +6917,18 @@ static void free_foreign_object_memory(JSRuntime *rt, JSForeignObject *obj,
 static void free_foreign_object(JSRuntime *rt, JSForeignObject *obj)
 {
     JSClassFinalizer *finalizer;
+    JSContext *realm;
 
     assert(obj->header.link.prev != NULL);
     finalizer = rt->class_array[obj->class_id].finalizer;
     if (finalizer)
         (*finalizer)(rt, JS_MKPTR(JS_TAG_FOREIGN_OBJ, obj->data));
+
+    realm = js_get_foreign_realm(rt, obj);
+    if (realm) {
+        JS_FreeContext(realm);
+        obj->realm_idx = 0;
+    }
 
     remove_gc_object(&obj->header);
     free_foreign_object_memory(rt, obj, &obj->header);
@@ -6873,8 +6961,9 @@ static JSForeignObject *js_data_to_foreign(void *p)
     return (JSForeignObject *)(pb - offsetof(JSForeignObject, data));
 }
 
-void *JS_NewForeignObject(JSRuntime *rt, JSClassID class_id, size_t size)
+void *JS_NewForeignObjectRT(JSRuntime *rt, JSClassID class_id, size_t size)
 {
+    /* XXX: JS_NewForeignObject should be enough */
     JSForeignObject *obj;
 
     js_trigger_gc(rt, sizeof(JSForeignObject) + size);
@@ -6887,6 +6976,19 @@ void *JS_NewForeignObject(JSRuntime *rt, JSClassID class_id, size_t size)
     return obj->data;
 }
 
+void *JS_NewForeignObject(JSContext *ctx, JSClassID class_id, size_t size)
+{
+    void *obj;
+
+    obj = JS_NewForeignObjectRT(ctx->rt, class_id, size);
+    if (!obj) {
+        /* XXX: JS_ThrowOutOfMemory? */
+        return NULL;
+    }
+    js_data_to_foreign(obj)->realm_idx = JS_DupContext(ctx)->context_idx + 1;
+    return obj;
+}
+
 void *JS_DupForeignObject(JSRuntime *rt, void *p)
 {
     JSForeignObject *obj = js_data_to_foreign(p);
@@ -6895,10 +6997,17 @@ void *JS_DupForeignObject(JSRuntime *rt, void *p)
     return p;
 }
 
-int JS_GetForeignObjectRefs(void *p) {
+int JS_GetForeignObjectRefs(void *p)
+{
     JSForeignObject *obj = js_data_to_foreign(p);
 
     return js_rc(js_foreign_opaque(obj))->ref_count;
+}
+
+JSContext *JS_GetForeignObjectRealm(JSRuntime *rt, void *p)
+{
+    JSForeignObject *obj = js_data_to_foreign(p);
+    return js_get_foreign_realm(rt, obj);
 }
 
 void JS_MarkForeignObject(JSRuntime *rt, void *p, JS_MarkFunc mark_func)
@@ -6920,15 +7029,6 @@ void JS_FreeForeignObject(JSRuntime *rt, void *p)
         if (--js_rc(js_foreign_opaque(obj))->ref_count <= 0)
             free_foreign_object2(rt, obj);
     }
-}
-
-void JS_FreeForeignObjectMemory(JSRuntime *rt, void *p)
-{
-    JSForeignObject *obj = js_data_to_foreign(p);
-    JSGCObjectHeader *gh = js_foreign_opaque(obj);
-
-    /* XXX: remove this function somehow */
-    free_foreign_object_memory(rt, obj, gh);
 }
 
 void *JS_AddForeignWeakRef(JSRuntime *rt, void *p)
@@ -6968,28 +7068,76 @@ JSClassID JS_GetForeignClassID(void *p)
     return obj->class_id;
 }
 
-void *JS_GetForeignOpaque(JSRuntime *rt, void *p)
+/* Returns a new wrapper object for p; p itself is freed (as with
+   JS_FreeForeignObject).  The resulting object's realm is set as follows:
+   a) p was created without a realm (JS_NewForeignObjectRT)
+      -> ctor's realm or ctx
+   b) p was created with a realm
+      -> ctor's realm or p's realm
+   */
+JSValue JS_ForeignObjectToValue(JSContext *ctx, void *p, JSValueConst ctor,
+                                BOOL *is_new)
 {
     JSForeignObject *obj = js_data_to_foreign(p);
-    if (obj->header.link.prev == NULL)
-        return obj->header.link.next;
-    return NULL;
-}
-
-/* val must be an object. */
-void JS_SetForeignOpaque(JSRuntime *rt, void *p, JSValue val)
-{
-    JSForeignObject *obj = js_data_to_foreign(p);
+    JSValue val, proto;
     JSObject *jsobj;
+    JSContext *realm, *old_realm;
+    JSClassID class_id;
+
+    if (obj->header.link.prev == NULL) {
+        *is_new = FALSE;
+        return JS_MKPTR(JS_TAG_OBJECT, obj->header.link.next);
+    }
+
+    /* construct new wrapper */
+    class_id = obj->class_id;
+    if (JS_IsUndefined(ctor)) {
+        realm = js_get_foreign_realm(ctx->rt, obj);
+        if (!realm)
+            realm = ctx;
+        proto = JS_DupValue(ctx, realm->class_proto[class_id]);
+    } else {
+        proto = JS_GetProperty(ctx, ctor, JS_ATOM_prototype);
+        if (JS_IsException(proto))
+            goto fail;
+        if (!JS_IsObject(proto)) {
+            JS_FreeValue(ctx, proto);
+            realm = JS_GetFunctionRealm(ctx, ctor);
+            if (!realm)
+                goto fail;
+            proto = JS_DupValue(ctx, realm->class_proto[class_id]);
+            /* update object's realm */
+            old_realm = js_get_foreign_realm(ctx->rt, obj);
+            obj->realm_idx = JS_DupContext(realm)->context_idx + 1;
+            if (old_realm)
+                JS_FreeContext(old_realm);
+        }
+    }
+    if (!obj->realm_idx)
+        obj->realm_idx = JS_DupContext(ctx)->context_idx + 1;
+
+    val = JS_NewObjectProtoClass(ctx, proto, class_id);
+    JS_FreeValue(ctx, proto);
+    if (JS_IsException(val))
+        goto fail;
 
     assert((void *)obj->header.link.prev != NULL);
     jsobj = JS_VALUE_GET_OBJ(val);
+    jsobj->u.opaque = obj->data;
+    jsobj->is_foreign_wrapper = TRUE;
 
     /* move refcount to the JSObject */
     js_rc(jsobj)->ref_count += js_rc(obj)->ref_count - 1;
     js_rc(obj)->ref_count = 1;
     remove_gc_object(&obj->header);
     obj->header.link.next = (struct list_head *)&jsobj->header;
+
+    *is_new = TRUE;
+    return val;
+fail:
+    *is_new = FALSE;
+    JS_FreeForeignObject(ctx->rt, p);
+    return JS_EXCEPTION;
 }
 
 static void free_gc_object(JSRuntime *rt, JSGCObjectHeader *gp)
@@ -7211,6 +7359,16 @@ static void mark_children(JSRuntime *rt, JSGCObjectHeader *gp,
                 gc_mark = rt->class_array[p->class_id].gc_mark;
                 if (gc_mark)
                     gc_mark(rt, JS_MKPTR(JS_TAG_OBJECT, p), mark_func);
+
+                if (p->is_foreign_wrapper) {
+                    JSForeignObject *obj;
+                    JSContext *realm;
+
+                    obj = js_data_to_foreign(p->u.opaque);
+                    realm = js_get_foreign_realm(rt, obj);
+                    if (realm)
+                        mark_func(rt, &realm->header);
+                }
             }
         }
         break;
@@ -7287,10 +7445,15 @@ static void mark_children(JSRuntime *rt, JSGCObjectHeader *gp,
         {
             JSForeignObject *p = (JSForeignObject *)gp;
             JSClassGCMark *gc_mark;
+            JSContext *realm;
 
             gc_mark = rt->class_array[p->class_id].gc_mark;
             if (gc_mark)
                 gc_mark(rt, JS_MKPTR(JS_TAG_FOREIGN_OBJ, p->data), mark_func);
+
+            realm = js_get_foreign_realm(rt, p);
+            if (realm)
+                mark_func(rt, &realm->header);
         }
         break;
     default:
@@ -7546,7 +7709,7 @@ static void compute_value_size(JSValueConst val, JSMemoryUsage_helper *hp)
 void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
 {
     struct list_head *el, *el1;
-    int i;
+    int i, j;
     JSMemoryUsage_helper mem = { 0 }, *hp = &mem;
 
     memset(s, 0, sizeof(*s));
@@ -7557,9 +7720,12 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
     s->memory_used_count = 2; /* rt + rt->class_array */
     s->memory_used_size = sizeof(JSRuntime) + sizeof(JSValue) * rt->class_count;
 
-    list_for_each(el, &rt->context_list) {
-        JSContext *ctx = list_entry(el, JSContext, link);
-        JSShape *sh = ctx->array_shape;
+    for (j = 0; j < rt->context_count; j++) {
+        JSShape *sh;
+        JSContext *ctx = rt->context_array[j].ctx;
+        if (!ctx)
+            continue;
+        sh = ctx->array_shape;
         s->memory_used_count += 2; /* ctx + ctx->class_proto */
         s->memory_used_size += sizeof(JSContext) +
             sizeof(JSValue) * rt->class_count;
@@ -9900,11 +10066,14 @@ static JSProperty *add_property(JSContext *ctx,
         if (unlikely(p->is_std_array_prototype)) {
             p->is_std_array_prototype = FALSE;
         } else if (unlikely(p->has_immutable_prototype)) {
-            struct list_head *el;
+            JSRuntime *rt = ctx->rt;
+            int i;
             
             /* modifying Object.prototype : reset the corresponding is_std_array_prototype */
-            list_for_each(el, &ctx->rt->context_list) {
-                JSContext *ctx1 = list_entry(el, JSContext, link);
+            for (i = 0; i < rt->context_count; i++) {
+                JSContext *ctx1 = rt->context_array[i].ctx;
+                if (!ctx1)
+                    continue;
                 if (JS_IsObject(ctx1->class_proto[JS_CLASS_OBJECT]) && 
                     JS_VALUE_GET_OBJ(ctx1->class_proto[JS_CLASS_OBJECT]) == p) {
                     if (JS_IsObject(ctx1->class_proto[JS_CLASS_ARRAY])) {

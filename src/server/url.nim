@@ -1299,7 +1299,7 @@ jsClassPublicDef(URLSearchParams):
 
   proc newURLSearchParams(ctx: JSContext; init = JS_UNDEFINED.vc):
       Opt[URLSearchParams] {.jsctor.} =
-    let params = jsNew URLSearchParamsObj()
+    let params = ctx.jsNew URLSearchParamsObj()
     if params != nil and not JS_IsUndefined(init):
       if ?ctx.isSequence(init):
         ?ctx.fromJS(init, params.list)
@@ -1380,7 +1380,7 @@ jsClassPublicDef(URLSearchParams):
   proc entries(params: URLSearchParams; t: SearchIteratorType):
       URLSearchParamsIterator {.jsmfunc("entries", sitEntries),
       jsmfunc("values", sitValues), jsmfunc("keys", sitKeys).} =
-    jsNew URLSearchParamsIteratorObj(t: t, params: params)
+    params.realm.jsNew URLSearchParamsIteratorObj(t: t, params: params)
 
   proc sort(params: URLSearchParams) {.jsfunc.} =
     params.sync()
@@ -1508,7 +1508,7 @@ jsClassPublicDef(URL):
     if res == 0:
       JS_FreeValue(ctx, desc.getter)
       JS_FreeValue(ctx, desc.setter)
-      desc.value = ctx.toJSNew(jsNew URLSearchParamsObj(url: url))
+      desc.value = ctx.toJSNew(url.realm.jsNew URLSearchParamsObj(url: url))
       if JS_IsException(desc.value.vc):
         return JS_EXCEPTION
       if JS_SetProperty(ctx, this, ctx.getAtom(jszSearchParams),

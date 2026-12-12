@@ -856,7 +856,7 @@ proc addAction*(map: ActionMap; key: sink Str; val: JSValue) =
 
 proc newActionMap(ctx: JSContext; s: openArray[char]; defaultAction: Str):
     ActionMap =
-  let map = jsNew ActionMapObj(defaultAction: trace(JS_UNDEFINED))
+  let map = ctx.jsNew ActionMapObj(defaultAction: trace(JS_UNDEFINED))
   if map == nil:
     return ActionMap(nil)
   if defaultAction != "":
@@ -880,8 +880,8 @@ proc newActionMap(ctx: JSContext; s: openArray[char]; defaultAction: Str):
       i = j + 1
   map
 
-proc newActionMap*(map: ActionMap): ActionMap =
-  jsNew map[]
+proc newActionMap*(ctx: JSContext; map: ActionMap): ActionMap =
+  ctx.jsNew map[]
 
 # Helper function for evalAction in case it wants to replace the value we
 # are reading.
@@ -2630,7 +2630,7 @@ proc newConfig*(ctx: JSContext; dir, dataDir: Str): Config =
   if page == nil or line == nil or select == nil or defaultHeaders == nil:
     JS_ThrowOutOfMemory(ctx)
     return Config(nil)
-  let config = jsNew ConfigObj(
+  let config = ctx.jsNew ConfigObj(
     dir: dir,
     dataDir: dataDir,
     actionMap: [csPage: page, csSelect: select, csLine: line],

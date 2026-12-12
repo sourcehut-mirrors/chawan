@@ -436,7 +436,7 @@ jsClassDef(HTMLFormControlsCollection):
 
   proc namedItem(ctx: JSContext; this: HTMLFormControlsCollection;
       name: CAtom): JSValue {.jsfunc.} =
-    let nodes = jsNew RadioNodeListObj(
+    let nodes = this.realm.jsNew RadioNodeListObj(
       root: this.root,
       invalid: true,
       atoms: newDOMTokenArray(name),
@@ -798,14 +798,14 @@ proc submitFormInit*(form: HTMLFormElement; window: Window;
       submitter.asEventTarget
     else:
       EventTarget(nil)
-    let event = newSubmitEvent(satSubmit.view(), SubmitEventInit(
+    let event = form.realm.newSubmitEvent(satSubmit.view(), SubmitEventInit(
       submitter: EventTargetHTMLElement(jsSubmitter),
       bubbles: true,
       cancelable: true
     )).asEvent
     if event != nil:
       event.setTrusted()
-      let canceled = window.jsctx.dispatch(form.asEventTarget, event)
+      let canceled = window.realm.dispatch(form.asEventTarget, event)
       form.firing = false
       if canceled:
         return Request(nil)
@@ -926,7 +926,7 @@ jsClassPublicDef(HTMLFormElement):
     var collection = this.asNode.getLiveCollection(cnFormControls) as
       HTMLFormControlsCollection
     if collection == nil:
-      collection = jsNew HTMLFormControlsCollectionObj(
+      collection = this.realm.jsNew HTMLFormControlsCollectionObj(
         root: this.asNode,
         invalid: true,
         name: cnFormControls
@@ -1018,7 +1018,7 @@ jsClassPublicDef(HTMLInputElement):
 
   proc files*(this: HTMLInputElement): FileList {.jsfget.} =
     if this.internalFiles == nil:
-      this.internalFiles = newFileList()
+      this.internalFiles = this.realm.newFileList()
     this.internalFiles
 
   proc select(ctx: JSContext; input: HTMLInputElement) {.jsfunc.} =
@@ -1187,7 +1187,7 @@ jsClassPublicDef(HTMLSelectElement):
     var collection = this.asNode.getLiveCollection(cnOptions) as
       HTMLOptionsCollection
     if collection == nil:
-      collection = jsNew HTMLOptionsCollectionObj(
+      collection = this.realm.jsNew HTMLOptionsCollectionObj(
         root: this.asNode,
         invalid: true,
         name: cnOptions
@@ -1327,17 +1327,18 @@ jsClassDef(HTMLTextAreaElement):
       ds: sink DOMString) {.jsfset: "defaultValue".} =
     this.asParentNode.replaceAll(ctx, ds)
 
-proc newHTMLElementForm(tagType: TagType): HTMLElement {.exportc: "cha_$1".} =
+proc newHTMLElementForm(ctx: JSContext; tagType: TagType): HTMLElement {.
+    exportc: "cha_$1".} =
   case tagType
-  of ttForm: return (jsNew HTMLFormElementObj()).asHTMLElement
-  of ttInput: return (jsNew HTMLInputElementObj()).asHTMLElement
-  of ttSelect: return (jsNew HTMLSelectElementObj()).asHTMLElement
-  of ttOption: return (jsNew HTMLOptionElementObj()).asHTMLElement
-  of ttButton: return (jsNew HTMLButtonElementObj()).asHTMLElement
-  of ttTextarea: return (jsNew HTMLTextAreaElementObj()).asHTMLElement
-  of ttOutput: return (jsNew HTMLOutputElementObj()).asHTMLElement
-  of ttLabel: return (jsNew HTMLLabelElementObj()).asHTMLElement
-  of ttArea: return (jsNew HTMLAreaElementObj()).asHTMLElement
+  of ttForm: return (ctx.jsNew HTMLFormElementObj()).asHTMLElement
+  of ttInput: return (ctx.jsNew HTMLInputElementObj()).asHTMLElement
+  of ttSelect: return (ctx.jsNew HTMLSelectElementObj()).asHTMLElement
+  of ttOption: return (ctx.jsNew HTMLOptionElementObj()).asHTMLElement
+  of ttButton: return (ctx.jsNew HTMLButtonElementObj()).asHTMLElement
+  of ttTextarea: return (ctx.jsNew HTMLTextAreaElementObj()).asHTMLElement
+  of ttOutput: return (ctx.jsNew HTMLOutputElementObj()).asHTMLElement
+  of ttLabel: return (ctx.jsNew HTMLLabelElementObj()).asHTMLElement
+  of ttArea: return (ctx.jsNew HTMLAreaElementObj()).asHTMLElement
   else: return HTMLElement(nil)
 
 proc addFormModule*(ctx: JSContext): Opt[void] =

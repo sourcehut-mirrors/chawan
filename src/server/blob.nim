@@ -242,7 +242,7 @@ jsClassDef(Blob):
 
   proc newBlob(ctx: JSContext; blobParts: seq[BlobPart] = @[];
       options = BlobPropertyBag()): Opt[Blob] {.jsctor.} =
-    let blob = jsNew BlobObj()
+    let blob = ctx.jsNew BlobObj()
     if blob != nil:
       ?ctx.init(blob, blobParts, options.`type`, options.endings)
     ok(blob)
@@ -253,8 +253,8 @@ jsClassDef(Blob):
       blob.buffer = nil
 
 # File
-proc newWebFile*(name: Str; fd: cint): WebFile =
-  jsNew WebFileObj(
+proc newWebFile*(ctx: JSContext; name: Str; fd: cint): WebFile =
+  ctx.jsNew WebFileObj(
     name: name,
     fd: fd,
     contentType: guessDefaultContentType(name)
@@ -277,7 +277,7 @@ jsClassPublicNameDef(WebFile, "File"):
   proc newWebFile(ctx: JSContext; fileBits: seq[BlobPart]; fileName: sink Str;
       options = FilePropertyBag(lastModified: getUnixMillis())): Opt[WebFile]
       {.jsctor.} =
-    let file = jsNew WebFileObj(
+    let file = ctx.jsNew WebFileObj(
       name: fileName,
       fd: -1,
       lastModified: options.lastModified
@@ -292,8 +292,8 @@ jsClassPublicNameDef(WebFile, "File"):
 #TODO lastModified
 
 # FileList
-proc newFileList*(): FileList =
-  return jsNew FileListObj()
+proc newFileList*(ctx: JSContext): FileList =
+  ctx.jsNew FileListObj()
 
 proc getName*(this: FileList): Str =
   var res = initGrowbuf()
@@ -424,8 +424,8 @@ jsClassDef(FileReader):
   jsget FileReader, result
   jsget FileReader, error
 
-  proc newFileReader(): FileReader {.jsctor.} =
-    jsNew FileReaderObj()
+  proc newFileReader(ctx: JSContext): FileReader {.jsctor.} =
+    ctx.jsNew FileReaderObj()
 
   proc read(ctx: JSContext; this: FileReader; packageType: PackageType;
       blob: Blob; jsEncoding = JS_UNDEFINED.vc): JSValue {.
@@ -444,7 +444,7 @@ jsClassDef(FileReader):
     this.result = trace(JS_NULL)
     this.error = JSObject(nil)
     this.blob = blob
-    this.abort = newAbortController()
+    this.abort = ctx.newAbortController()
     this.packageType = packageType
     ?ctx.queueTask(jtsFileReader, startReadTask, FileReaderEnv(
       this: this,

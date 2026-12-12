@@ -238,6 +238,26 @@ proc newJSContextOpaque*(ctx: JSContext): JSContextOpaque =
     return nil
   return opaque
 
+proc mark*(rt: JSRuntime; opaque: JSContextOpaque; markFunc: JS_MarkFunc) =
+  for ctor in opaque.ctors:
+    JS_MarkValue(rt, ctor, markFunc)
+  if opaque.global != nil:
+    JS_MarkValue(rt, opaque.global, markFunc)
+  for fun in opaque.funRefs:
+    JS_MarkValue(rt, fun, markFunc)
+  for obj in opaque.objRefs:
+    JS_MarkValue(rt, obj, markFunc)
+  if opaque.globalObj != nil:
+    JS_MarkForeignObject(rt, opaque.globalObj, markFunc)
+
+proc freeContextOpaque*(rt: JSRuntime; opaque: JSContextOpaque) =
+  let globalObj = move(opaque.globalObj)
+  if globalObj != nil:
+    JS_FreeForeignObject(rt, globalObj)
+  {.cast(raises: []).}:
+    `=destroy`(opaque[])
+  dealloc(opaque)
+
 proc getOpaque*(ctx: JSContext): JSContextOpaque =
   return cast[JSContextOpaque](JS_GetContextOpaque(ctx))
 

@@ -95,12 +95,12 @@ proc testWeak() =
 
 proc main() =
   let rt = newGlobalJSRuntime()
-  let ctx = newJSContext(rt)
+  let ctx = JS_NewContext(rt)
   check ctx.registerClass(TestDef) == fjOk
   check ctx.registerClass(TestCycleDef) == fjOk
   testHooks()
   testWeak()
-  ctx.free()
+  JS_FreeContext(ctx)
   rt.free()
   check count == 7
 

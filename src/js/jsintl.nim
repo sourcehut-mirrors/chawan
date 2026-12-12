@@ -138,8 +138,8 @@ jsNamespaceDef(Intl):
 
 # Collator
 jsClassDef(Collator):
-  proc newCollator(): Collator {.jsctor.} =
-    jsNew CollatorObj()
+  proc newCollator(ctx: JSContext): Collator {.jsctor.} =
+    ctx.jsNew CollatorObj()
 
   proc compare(this: Collator; a, b: DOMString): int {.jsfunc.} =
     clamp(cmp(a.asStr, b.asStr), -1, 1)
@@ -238,7 +238,7 @@ proc addUnit(buf: var Growbuf; unit: NumberUnit; s: Str) =
 jsClassDef(NumberFormat):
   proc newNumberFormat(ctx: JSContext; name = str("en-US");
       options = JS_UNDEFINED.vc): Opt[NumberFormat] {.jsfctor.} =
-    let nf = jsNew NumberFormatObj()
+    let nf = ctx.jsNew NumberFormatObj()
     if nf != nil and JS_IsObject(options):
       discard ?ctx.fromJSGetProp(options, "maximumFractionDigits",
         nf.maximumFractionDigits)
@@ -294,8 +294,8 @@ jsClassDef(NumberFormat):
 
 # DateTimeFormat
 jsClassDef(DateTimeFormat):
-  proc newDateTimeFormat(): DateTimeFormat {.jsfctor.} =
-    jsNew DateTimeFormatObj()
+  proc newDateTimeFormat(ctx: JSContext): DateTimeFormat {.jsfctor.} =
+    ctx.jsNew DateTimeFormatObj()
 
   proc format(this: DateTimeFormat; s: DOMString): DOMString {.jsfunc.} =
     s #TODO
@@ -309,7 +309,7 @@ jsClassDef(PluralRules):
   proc newPluralRules(ctx: JSContext; ctor: JSValueConst;
       label = str(""); options = JS_UNDEFINED.vc): JSValue {.jsctor2.} =
     #TODO
-    let obj = jsNew PluralRulesObj()
+    let obj = ctx.jsNew PluralRulesObj()
     if obj != nil:
       var minimumFractionDigits: float64
       discard ?ctx.fromJSGetProp(options, "minimumFractionDigits",
@@ -335,17 +335,17 @@ jsClassDef(PluralRules):
 
 # RelativeTimeFormat
 jsClassDef(RelativeTimeFormat):
-  proc newRelativeTimeFormat(): RelativeTimeFormat {.jsctor.} =
-    jsNew RelativeTimeFormatObj()
+  proc newRelativeTimeFormat(ctx: JSContext): RelativeTimeFormat {.jsctor.} =
+    ctx.jsNew RelativeTimeFormatObj()
 
   proc format(this: RelativeTimeFormat; s: DOMString): DOMString {.jsfunc.} =
     s #TODO
 
 # ListFormat
 jsClassDef(ListFormat):
-  proc newListFormat(): ListFormat {.jsctor.} =
+  proc newListFormat(ctx: JSContext): ListFormat {.jsctor.} =
     #TODO locales, options etc.
-    jsNew ListFormatObj()
+    ctx.jsNew ListFormatObj()
 
   proc format(this: ListFormat; s: DOMString): DOMString {.jsfunc.} =
     s #TODO

@@ -563,7 +563,7 @@ proc processData0(bc: BufferContext; data: UnsafeSlice): bool =
         let text = bc.document.createTextNode(
           initStr(data.toOpenArray()).asDOMString)
         if text != nil:
-          plaintext.asParentNode.append(bc.window.jsctx, text.asNode)
+          plaintext.asParentNode.append(bc.window.realm, text.asNode)
       plaintext.asElement.invalidate()
   true
 
@@ -707,10 +707,10 @@ proc cloneCmd(bc: BufferContext; handle: PagerHandle; r: var PacketReader;
 
 proc dispatchLoadEvent(bc: BufferContext) =
   let window = bc.window
-  let event = newTrustedEvent(satLoad, window.document.asEventTarget,
+  let ctx = window.document.realm
+  let event = ctx.newTrustedEvent(satLoad, window.document.asEventTarget,
     bubbles = false, cancelable = false)
-  discard window.jsctx.dispatch(window.asEventTarget, event,
-    targetOverride = true)
+  discard ctx.dispatch(window.asEventTarget, event, targetOverride = true)
   bc.maybeReshape()
 
 proc finishLoad(bc: BufferContext; data: InputData) =
@@ -726,7 +726,7 @@ proc finishLoad(bc: BufferContext; data: InputData) =
   data.stream.sclose()
 
 proc headlessMustWait(bc: BufferContext): bool =
-  let rt = JS_GetRuntime(bc.window.jsctx)
+  let rt = JS_GetRuntime(bc.window.realm)
   return bc.config.scripting != smFalse and
       (not bc.window.timeouts.empty or rt.hasTasksOrJobs()) or
     bc.loader.hasFds()
@@ -937,7 +937,7 @@ proc evalJSURL(bc: BufferContext; url: URL; contentType: Str): URL =
     return URL(nil)
   let surl = url.toStr()
   let source = surl.substr("javascript:".len).percentDecode()
-  let ctx = bc.window.jsctx
+  let ctx = bc.window.realm
   let rt = JS_GetRuntime(ctx)
   let fileName = bc.document.baseURL.toStr()
   let inScript = rt.getOpaque().inScript
@@ -990,7 +990,7 @@ proc updateInput(bc: BufferContext; element: Element; s: Str;
       window.fireEvent(satInput, element.asEventTarget, bubbles = true,
         cancelable = true)
     else:
-      let inputEvent = newInputEvent(satInput.view(),
+      let inputEvent = element.realm.newInputEvent(satInput.view(),
         InputEventInit(
           data: DOMStringNil(StrNil(s)),
           inputType: DOMString(str("insertText")),
@@ -1014,8 +1014,9 @@ proc readSuccess0(bc: BufferContext; s: Str; fd: cint): Request =
       let input = HTMLInputElement(focus)
       case input.inputType
       of itFile:
-        let file = newWebFile(s, fd)
-        input.addFile(file)
+        let file = bc.window.realm.newWebFile(s, fd)
+        if file != nil:
+          input.addFile(file)
       else:
         input.setValue(s)
       bc.updateInput(focus, s, input.inputType == itFile)
@@ -1239,7 +1240,7 @@ proc click(bc: BufferContext; clickable: Element): ClickResult =
   of ttVideo:
     return bc.click(HTMLVideoElement(clickable))
   of ttSummary:
-    HTMLElement(clickable).clickSummary(bc.window.jsctx)
+    HTMLElement(clickable).clickSummary(bc.window.realm)
     bc.restoreFocus()
     return ClickResult()
   of ttIframe, ttFrame:
@@ -1280,18 +1281,18 @@ proc click(bc: BufferContext; handle: PagerHandle;
     let element = bc.getCursorElement(cursorx, cursory)
     if element != nil:
       bc.clickResult = initClickResult()
-      let window = bc.window
       let init = bc.initMouseEventInit(0, 0, cursorx, cursory, n)
-      let event = newMouseEvent(satClick.view(), init).asEvent
+      let ctx = element.realm
+      let event = ctx.newMouseEvent(satClick.view(), init).asEvent
       if event != nil:
         event.setTrusted()
-        canceled = window.jsctx.dispatch(element.asEventTarget, event)
+        canceled = ctx.dispatch(element.asEventTarget, event)
         if n == 2:
           let init = bc.initMouseEventInit(0, 0, cursorx, cursory, n)
-          let event = newMouseEvent(satDblclick.view(), init).asEvent
+          let event = ctx.newMouseEvent(satDblclick.view(), init).asEvent
           if event != nil:
             event.setTrusted()
-            discard window.jsctx.dispatch(element.asEventTarget, event)
+            discard ctx.dispatch(element.asEventTarget, event)
       bc.maybeReshape()
       if bc.clickResult.t != crtNone:
         return bc.clickResult
@@ -1315,12 +1316,12 @@ proc contextMenu(bc: BufferContext; handle: PagerHandle;
     let element = bc.getCursorElement(cursorx, cursory)
     if element != nil:
       bc.clickResult = initClickResult()
-      let window = bc.window
+      let ctx = element.realm
       let init = bc.initMouseEventInit(2, 2, cursorx, cursory, 1)
-      let event = newMouseEvent(satContextmenu.view(), init).asEvent
+      let event = ctx.newMouseEvent(satContextmenu.view(), init).asEvent
       if event != nil:
         event.setTrusted()
-        canceled = window.jsctx.dispatch(element.asEventTarget, event)
+        canceled = ctx.dispatch(element.asEventTarget, event)
       bc.maybeReshape()
   canceled
 
@@ -1467,7 +1468,7 @@ proc markURL(bc: BufferContext; handle: PagerHandle) {.proxy.} =
   chaAssert compileRegex(rebuf, {LRE_FLAG_GLOBAL}, regex)
   # Dummy element for the fragment parsing algorithm. We can't just use parent
   # there, because e.g. plaintext would not parse the text correctly.
-  let ctx = bc.window.jsctx
+  let ctx = bc.window.realm
   let html = bc.document.newHTMLElement(ctx, ttDiv)
   var stack = @[body]
   while stack.len > 0:
@@ -1697,15 +1698,15 @@ proc runBuffer(bc: BufferContext) =
     bc.loader.unregistered.setLen(0)
     bc.loader.unblockRegister()
     if bc.config.scripting != smFalse:
-      let rt = JS_GetRuntime(bc.window.jsctx)
-      discard bc.window.timeouts.run(bc.window.jsctx, bc.window.console)
+      let rt = JS_GetRuntime(bc.window.realm)
+      discard bc.window.timeouts.run(bc.window.realm, bc.window.console)
       while (let task = rt.popTask(); task != nil):
         if task.cb(task.ctx, task.env).isErr:
           #TODO not convinced that this is actually needed
           bc.window.console.error(initStrM("Exception in task from source ",
             task.source, ": ", task.ctx.getExceptionMsg()))
         rt.runMicrotasks()
-      bc.window.jsctx.logPromises(chaStderr)
+      bc.window.realm.logPromises(chaStderr)
       bc.maybeReshape(suppressFouc = true)
 
 proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
@@ -1783,6 +1784,8 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
     bc.document.applyUASheet()
     bc.document.applyUserSheets(bc.config.userStyle)
     bc.document.sheetTitle = bc.config.authorStyleTitle
+    # ctx is now owned by window
+    JS_FreeContext(ctx)
     bc.runBuffer()
     # break up cycles
     for it in loader.data:
@@ -1790,8 +1793,6 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
       # on the Window finalizer to do this for us would be unsound
       loader.unset(it)
   deinitCAtomFactory()
-  let rt = JS_GetRuntime(ctx)
-  ctx.free()
   rt.free()
   quit(0)
 

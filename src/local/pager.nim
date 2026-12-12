@@ -304,7 +304,7 @@ proc loadAutoMailcap(pager: Pager) =
 proc newPager*(config: Config; forkserver: ForkServer; ctx: JSContext;
     alerts: sink seq[Str]; eval: sink JSValueTraced; loader: FileLoader;
     loaderPid: int; console: Console; timeouts: ptr TimeoutState): Pager =
-  let pager = jsNew PagerObj(
+  let pager = ctx.jsNew PagerObj(
     config: config,
     forkserver: forkserver,
     term: newTerminal(newPosixStream(STDOUT_FILENO), config, loader),
@@ -990,8 +990,8 @@ proc initBuffer(pager: Pager; bufferConfig: BufferConfig;
     return BufferInit(nil)
   let stream = res.get
   pager.loader.pollData.register(stream.fd, POLLIN)
-  let init = newBufferInit(bufferConfig, loaderConfig, url, request,
-    pager.attrs, title, redirectDepth, flags, contentType, filterCmd,
+  let init = pager.realm.newBufferInit(bufferConfig, loaderConfig, url,
+    request, pager.attrs, title, redirectDepth, flags, contentType, filterCmd,
     charsetStack, historyOrigin, metaRefresh)
   init.stream = stream
   let data = BufferInitData(init: init, stream: stream)
@@ -1001,7 +1001,7 @@ proc initBuffer(pager: Pager; bufferConfig: BufferConfig;
 proc addInterface(pager: Pager; init: BufferInit; stream: PosixStream;
     phandle: ProcessHandle): BufferInterface =
   stream.setBlocking(false)
-  let iface = newBufferInterface(stream, pager.loader, phandle,
+  let iface = pager.realm.newBufferInterface(stream, pager.loader, phandle,
     addr pager.attrs, init)
   if iface != nil:
     let data = BufferInterfaceData(stream: iface.stream, iface: iface)
@@ -2169,8 +2169,8 @@ jsClassDef(Pager):
     var reject: JSCallback
     let res = ?ctx.newPromiseCapability(resolve, reject)
     let hist = pager.getHist(mode)
-    let lineEdit = readLine(prompt, current, pager.attrs.width, hide, hist,
-      pager.luctx, update, resolve)
+    let lineEdit = readLine(ctx, prompt, current, pager.attrs.width, hide,
+      hist, pager.luctx, update, resolve)
     if lineEdit == nil:
       return JS_ThrowOutOfMemory(ctx)
     pager.lineEdit = lineEdit

@@ -621,7 +621,7 @@ proc loadSheet(window: Window; this: SheetElement; url: URL; charset: Charset;
 proc newCDATASection(document: Document; data: sink DOMString): CDATASection
 proc createComment*(document: Document; data: sink DOMString): Comment
 proc createTextNode*(document: Document; data: sink DOMString): Text
-proc newDocument*(url: URL; origin: Origin): Document
+proc newDocument*(ctx: JSContext; url: URL; origin: Origin): Document
 proc newDOMImplementation(ctx: JSContext; document: Document): JSObjectErr
 proc newDocumentType*(document: Document; name, publicId, systemId: sink Str):
   DocumentType
@@ -635,10 +635,10 @@ proc newElement(document: Document; ctx: JSContext;
 proc newHTMLElement*(document: Document; ctx: JSContext; tagType: TagType):
   HTMLElement
 proc newHTMLCollection(root: Node; name: CollectionName): HTMLCollection
-proc newNodeList(nodes: varargs[Node]): NodeList
+proc newNodeList(realm: JSContext; nodes: varargs[Node]): NodeList
 proc newNodeList(root: Node; name: CollectionName): NodeList
-proc newCSSStyleDeclaration(element: Element; value: Str; computed = false;
-  readonly = false): CSSStyleDeclaration
+proc newCSSStyleDeclaration(ctx: JSContext; element: Element; value: Str;
+  computed = false; readonly = false): CSSStyleDeclaration
 
 proc isConnected*(node: Node): bool
 proc lastChildSlow(node: Node): Node
@@ -814,10 +814,12 @@ proc getElementForm(element: HTMLElement): HTMLElement {.importc: "cha_$1".}
 proc populateCollectionForm(this: Collection) {.importc: "cha_$1".}
 proc getFormMethodAttr(element: HTMLElement; name: StaticAtom): Str {.
   importc: "cha_$1".}
-proc newHTMLElementForm(tagType: TagType): HTMLElement {.importc: "cha_$1".}
+proc newHTMLElementForm(ctx: JSContext; tagType: TagType): HTMLElement {.
+  importc: "cha_$1".}
 proc insertionStepsSVG(element: Element) {.importc: "cha_$1".}
 proc getBitmapSVG(element: Element): NetworkBitmap {.importc: "cha_$1".}
-proc newSVGElementInternal(tagType: TagType): Element {.importc: "cha_$1".}
+proc newSVGElementInternal(ctx: JSContext; tagType: TagType): Element {.
+  importc: "cha_$1".}
 
 var TreeWalkerDef {.global, noinit.}: ChaClassDef
 
@@ -1202,9 +1204,10 @@ type LoadEnv {.final.} = ref object of JSTaskEnv
 
 proc fireLoadTask(ctx: JSContext; env: JSTaskEnv): Opt[void] =
   let env = LoadEnv(env)
-  let event = newTrustedEvent(satLoad, env.element.asEventTarget,
+  let event = ctx.newTrustedEvent(satLoad, env.element.asEventTarget,
     bubbles = false, cancelable = false)
-  ctx.fireEvent(event, env.element.asEventTarget)
+  if event != nil:
+    ctx.fireEvent(event, env.element.asEventTarget)
   ok()
 
 proc loadImageFinish(opaque: RootRef; response: Response) =
@@ -1241,7 +1244,7 @@ proc loadImageFinish(opaque: RootRef; response: Response) =
       share.asElement.invalidate()
       #TODO fire error on error
       if window.settings.scripting != smFalse:
-        discard window.jsctx.queueTask(jtsDOMManipulation, fireLoadTask,
+        discard window.realm.queueTask(jtsDOMManipulation, fireLoadTask,
           LoadEnv(element: share))
   window.imageLoaded()
 
@@ -1395,6 +1398,7 @@ proc getComputedStyleImpl(ctx: JSContext; window: Window;
     jsElement, pseudoElt: JSValueConst): JSValue {.exportc: "cha_$1".} =
   var element: Element
   ?ctx.fromJS(jsElement, element)
+  let realm = window.realm
   var pseudo = peNone
   if not JS_IsUndefined(pseudoElt):
     # This isn't what the spec says, but it seems to be what others do.
@@ -1407,18 +1411,18 @@ proc getComputedStyleImpl(ctx: JSContext; window: Window;
       pseudo = parseEnumNoCase[PseudoElement](s.toOpenArray(i, s.high))
         .get(peNone)
       if pseudo == peNone or pseudo notin {peBefore, peAfter} and i == 1:
-        return ctx.toJSNew(newCSSStyleDeclaration(Element(nil), str("")))
+        return ctx.toJSNew(realm.newCSSStyleDeclaration(Element(nil), str("")))
   if not element.asNode.isConnected():
-    return ctx.toJSNew(newCSSStyleDeclaration(Element(nil), str("")))
+    return ctx.toJSNew(realm.newCSSStyleDeclaration(Element(nil), str("")))
   if window.settings.scripting == smApp:
     element.ensureStyle()
-    let decl = newCSSStyleDeclaration(element,
+    let decl = realm.newCSSStyleDeclaration(element,
       element.getComputedStyle(pseudo).toStr(), computed = true,
       readonly = true)
     return ctx.toJSNew(decl)
   # In lite mode, we just parse the "style" attribute and hope for
   # the best.
-  let decl = newCSSStyleDeclaration(element, element.attr(satStyle),
+  let decl = realm.newCSSStyleDeclaration(element, element.attr(satStyle),
     computed = true, readonly = true)
   ctx.toJSNew(decl)
 
@@ -1498,8 +1502,9 @@ proc addScopedDocument(this: CustomElementRegistry; document: Document) =
     this.scopedDocuments.add(document)
 
 jsClassDef(CustomElementRegistry):
-  proc newCustomElementRegistry*(): CustomElementRegistry {.jsctor.} =
-    jsNew CustomElementRegistryObj(scoped: true)
+  proc newCustomElementRegistry*(ctx: JSContext): CustomElementRegistry
+      {.jsctor.} =
+    ctx.jsNew CustomElementRegistryObj(scoped: true)
 
   proc mark(rt: JSRuntime; this: CustomElementRegistry; markFunc: JS_MarkFunc)
       {.jsmark.} =
@@ -1812,9 +1817,10 @@ proc queueMutationRecord(target: Node; ctx: JSContext; t: MutationRecordType;
         observers.add(ObserverItem(observer: el.observer, oldValue: oldValue))
       elif oldValue:
         observers[i].oldValue = true
+  let realm = target.realm
   for it in observers:
-    let addedNodes = newNodeList(added)
-    let removedNodes = newNodeList(removed)
+    let addedNodes = realm.newNodeList(added)
+    let removedNodes = realm.newNodeList(removed)
     it.observer.queueRecord(target.asEventTarget, t, name, namespace, oldValue,
       addedNodes.asRootRef, removedNodes.asRootRef,
       previousSibling.asEventTarget, nextSibling.asEventTarget)
@@ -2087,17 +2093,18 @@ proc clone(node: Node; ctx: JSContext; document: Document; deep: bool;
     #TODO is value
     let x = document.newElement(ctx, element.localName, element.namespaceURI,
       element.tagName)
-    x.id = element.id
-    x.name = element.name
-    x.slot = element.slot
-    x.classList = element.classList
-    x.attrs = element.attrs
-    # Cloning steps
-    if (let x = x as HTMLScriptElement; x != nil):
-      let element = element as HTMLScriptElement
-      x.alreadyStarted = element.alreadyStarted
-    else:
-      cloningStepsForm(element, x)
+    if x != nil:
+      x.id = element.id
+      x.name = element.name
+      x.slot = element.slot
+      x.classList = element.classList
+      x.attrs = element.attrs
+      # Cloning steps
+      if (let x = x as HTMLScriptElement; x != nil):
+        let element = element as HTMLScriptElement
+        x.alreadyStarted = element.alreadyStarted
+      else:
+        cloningStepsForm(element, x)
     x.asNode
   elif (let attr = node as Attr; attr != nil):
     newAttr(attr.asNode.document, attr.data).asNode
@@ -2111,10 +2118,11 @@ proc clone(node: Node; ctx: JSContext; document: Document; deep: bool;
   elif (let node = node as ProcessingInstruction; node != nil):
     document.newProcessingInstruction(node.target, node.data).asNode
   elif (let document = node as Document; document != nil):
-    let x = newDocument(document.url, document.origin)
-    x.charset = document.charset
-    x.contentType = document.contentType
-    x.quirksMode = document.quirksMode
+    let x = newDocument(document.realm, document.url, document.origin)
+    if x != nil:
+      x.charset = document.charset
+      x.contentType = document.contentType
+      x.quirksMode = document.quirksMode
     x.asNode
   elif (let node = node as DocumentType; node != nil):
     document.newDocumentType(node.name, node.publicId, node.systemId).asNode
@@ -3002,7 +3010,7 @@ proc querySelector(node: ParentNode; ctx: JSContext; all: bool; q: DOMString):
   let selectors = ctx.parseSelectors(q)
   if selectors.len == 0:
     return JS_EXCEPTION
-  let nodes = if all: newNodeList() else: NodeList(nil)
+  let nodes = if all: node.realm.newNodeList() else: NodeList(nil)
   if not all or nodes != nil:
     let scope = node as Element
     for element in node.elementDescendants:
@@ -3296,18 +3304,23 @@ proc attach*(collection: CollectionLike) =
   let document = collection.root.document
   document.addLiveCollection(collection)
 
-proc newNodeList(nodes: varargs[Node]): NodeList =
-  jsNew NodeListObj(snapshot: @nodes)
+proc newNodeList(realm: JSContext; nodes: varargs[Node]): NodeList =
+  realm.jsNew NodeListObj(snapshot: @nodes)
 
 proc newHTMLCollection(root: Node; name: CollectionName): HTMLCollection =
-  let this = jsNew HTMLCollectionObj(root: root, invalid: true, name: name)
+  let this = root.realm.jsNew HTMLCollectionObj(
+    root: root,
+    invalid: true,
+    name: name
+  )
   if this != nil:
     this.asCollectionLike.attach()
   this
 
 proc newNodeList(root: Node; name: CollectionName): NodeList =
   # returns a live node list
-  let this = jsNew NodeListObj(root: root, invalid: true, name: name)
+  let realm = root.realm
+  let this = realm.jsNew NodeListObj(root: root, invalid: true, name: name)
   if this != nil:
     this.asCollectionLike.attach()
   this
@@ -3377,7 +3390,8 @@ jsClassPublicDef(Text):
 
 # CDATASection
 proc newCDATASection(document: Document; data: sink DOMString): CDATASection =
-  jsNew CDATASectionObj(internalNext: document.asNode, data: data)
+  let realm = document.realm
+  realm.jsNew CDATASectionObj(internalNext: document.asNode, data: data)
 
 jsClassDef(CDATASection):
   jsextends TextDef
@@ -3385,7 +3399,7 @@ jsClassDef(CDATASection):
 # ProcessingInstruction
 proc newProcessingInstruction(document: Document; target, data: DOMString):
     ProcessingInstruction =
-  jsNew ProcessingInstructionObj(
+  document.realm.jsNew ProcessingInstructionObj(
     internalNext: document.asNode,
     target: target,
     data: data
@@ -3455,19 +3469,8 @@ jsClassDef(DocumentFragment):
 template asDocument[T: DocumentObj](x: JSRef[T]): Document =
   Document(x)
 
-proc newXMLDocument(): XMLDocument =
-  let url = parseURL0("about:blank")
-  if url == nil:
-    return XMLDocument(nil)
-  jsNew XMLDocumentObj(
-    url: url,
-    fallbackBaseURL: url,
-    contentType: satApplicationXml,
-    charset: csUtf8
-  )
-
-proc newDocument*(url: URL; origin: Origin): Document =
-  jsNew DocumentObj(
+proc newDocument*(ctx: JSContext; url: URL; origin: Origin): Document =
+  ctx.jsNew DocumentObj(
     url: url,
     fallbackBaseURL: url,
     contentType: satApplicationXml,
@@ -3477,7 +3480,7 @@ proc newDocument*(url: URL; origin: Origin): Document =
 
 proc newDocumentType*(document: Document; name, publicId, systemId: sink Str):
     DocumentType =
-  jsNew DocumentTypeObj(
+  document.realm.jsNew DocumentTypeObj(
     internalNext: document.asNode,
     name: name,
     publicId: publicId,
@@ -3755,15 +3758,15 @@ proc getEventTarget(element: HTMLElement; name: StaticAtom): EventTarget =
 
 proc reflectEvent(document: Document; target: EventTarget;
     name, eventType: StaticAtom; value: Str) =
-  let ctx = document.window.jsctx
+  let ctx = document.realm
   let fun = trace(ctx.newFunction(["event"], value))
   chaAssert ctx != nil
   if JS_IsException(fun.vc):
-    document.window.logException(document.baseURL)
+    ctx.getGlobal().logException(document.baseURL)
   else:
     let res = trace(ctx.eventReflectSetImpl(target, fun.vc, eventType))
     if JS_IsException(res):
-      document.window.logException(document.baseURL)
+      ctx.getGlobal().logException(document.baseURL)
 
 proc applyUASheet*(document: Document) =
   const ua = str(staticRead"res/ua.css")
@@ -3893,7 +3896,7 @@ jsClassPublicDef(Document):
     let url = parseURL0("about:blank")
     if url == nil:
       return Document(nil)
-    newDocument(url, global.document.origin)
+    ctx.newDocument(url, global.document.origin)
 
   proc getImplementation(ctx: JSContext; document: Document): JSValue
       {.jsfget: "implementation".} =
@@ -3999,7 +4002,7 @@ jsClassPublicDef(Document):
 
   proc createComment*(document: Document; data: sink DOMString): Comment
       {.jsnfunc.} =
-    jsNew CommentObj(internalNext: document.asNode, data: data)
+    document.realm.jsNew CommentObj(internalNext: document.asNode, data: data)
 
   proc createProcessingInstruction(ctx: JSContext; document: Document;
       target, data: DOMString): JSValue {.jsfunc.} =
@@ -4013,16 +4016,16 @@ jsClassPublicDef(Document):
       JSValue {.jsfunc.} =
     let event = case atom.toStaticAtomLower()
     of satMessageevent:
-      newMessageEvent(satUempty.view()).asEvent
+      ctx.newMessageEvent(satUempty.view()).asEvent
     of satCustomevent:
-      newCustomEvent(satUempty.view()).asEvent
+      ctx.newCustomEvent(satUempty.view()).asEvent
     of satEvent, satEvents, satHtmlevents, satSvgevents:
-      newEvent(satUempty, EventTarget(nil), bubbles = false,
+      ctx.newEvent(satUempty, EventTarget(nil), bubbles = false,
         cancelable = false)
     of satUievent, satUievents:
-      newUIEvent(satUempty.view()).asEvent
+      ctx.newUIEvent(satUempty.view()).asEvent
     of satMouseevent, satMouseevents:
-      newMouseEvent(satUempty.view()).asEvent
+      ctx.newMouseEvent(satUempty.view()).asEvent
     else:
       return JS_ThrowDOMException(ctx, "NotSupportedError", "event not supported")
     event.flags.excl(efInitialized)
@@ -4170,11 +4173,11 @@ jsClassPublicDef(Document):
 
   proc createDocumentFragment(document: Document): DocumentFragment
       {.jsnfunc.} =
-    jsNew DocumentFragmentObj(internalNext: document.asNode)
+    document.realm.jsNew DocumentFragmentObj(internalNext: document.asNode)
 
   proc createTextNode*(document: Document; data: sink DOMString): Text {.
       jsnfunc.} =
-    jsNew TextObj(internalNext: document.asNode, data: data)
+    document.realm.jsNew TextObj(internalNext: document.asNode, data: data)
 
   proc parentNodeInsert(ctx: JSContext; this: Document;
       m: ParentNodeInsertMagic; nodes: varargs[JSValueConst]): JSValue
@@ -4272,11 +4275,12 @@ jsClassPublicDef(Document):
         return ctx.toJS(element)
     return JS_UNINITIALIZED
 
-  proc all(ctx: JSContext; document: Document): JSValue {.jsfget.} =
+  proc all(document: Document): JSValue {.jsfget.} =
+    let ctx = document.realm
     var collection = document.asNode.getLiveCollection(cnAll) as
       HTMLAllCollection
     if collection == nil:
-      collection = jsNew HTMLAllCollectionObj(
+      collection = ctx.jsNew HTMLAllCollectionObj(
         root: document.asNode,
         invalid: true,
         name: cnAll
@@ -4314,7 +4318,7 @@ jsClassPublicDef(Document):
   proc createNodeIterator(document: Document; root: Node;
       whatToShow = 0xFFFFFFFF'u32; filter = JSObjectNil(nil)): NodeIterator
       {.jsnfunc.} =
-    let this = jsNew NodeIteratorObj(
+    let this = document.realm.jsNew NodeIteratorObj(
       root: root,
       currentNode: root,
       iterNode: root,
@@ -4330,7 +4334,7 @@ jsClassPublicDef(Document):
   proc createTreeWalker(document: Document; root: Node;
       whatToShow = 0xFFFFFFFF'u32; filter = JSObjectNil(nil)): NodeIteratorLike
       {.jsnfunc.} =
-    jsNewOf(NodeIteratorLikeObj(
+    document.realm.jsNewOf(NodeIteratorLikeObj(
       root: root,
       currentNode: root,
       whatToShow: whatToShow,
@@ -4359,10 +4363,19 @@ jsClassRaw(DOMImplementationDef, "DOMImplementation"):
       {.jsmark.} =
     JS_MarkForeignObject(rt, this, markFunc)
 
-  proc createDocument(ctx: JSContext; implementation: DOMImplementation;
+  proc createDocument(implementation: DOMImplementation;
       namespace: CAtomNullable; qualifiedName: DOMStringEmpty;
       doctype = jsNull(DocumentType)): JSValue {.jsfunc.} =
-    let document = newXMLDocument()
+    let ctx = Document(implementation).realm
+    let url = parseURL0("about:blank")
+    if url == nil:
+      return JS_ThrowOutOfMemory(ctx)
+    let document = ctx.jsNew XMLDocumentObj(
+      url: url,
+      fallbackBaseURL: url,
+      contentType: satApplicationXml,
+      charset: csUtf8
+    )
     if document == nil:
       return JS_ThrowOutOfMemory(ctx)
     let qualifiedName = DOMString(qualifiedName).asStr.toAtom()
@@ -4904,14 +4917,14 @@ jsClassDef(HTMLAllCollection):
 
 # Attr
 proc newAttr(element: Element; dataIdx: uint32): Attr =
-  jsNew AttrObj(
+  element.realm.jsNew AttrObj(
     internalNext: element.asNode.document.asNode,
     dataIdx: dataIdx,
     internalOwnerElement: element,
   )
 
 proc newAttr(document: Document; data: AttrData): Attr =
-  let dummy = jsNew AttrDummyElementObj(
+  let dummy = document.realm.jsNew AttrDummyElementObj(
     internalNext: document.asNode,
     attrs: newAttrDataList(data)
   )
@@ -5539,7 +5552,9 @@ proc reflectAttr(element: Element; ctx: JSContext; name: CAtom;
   of satStyle:
     if value != nil:
       if element.cachedStyle == nil:
-        element.cachedStyle = newCSSStyleDeclaration(element, value.asStr)
+        let realm = element.realm
+        element.cachedStyle = realm.newCSSStyleDeclaration(element,
+          value.asStr)
       elif element.cachedStyle.updating: # no need to re-parse
         element.cachedStyle.updating = false
       else:
@@ -5752,7 +5767,7 @@ proc delAttr(element: Element; ctx: JSContext; u: uint32) =
       let attr = map.attrlist[j]
       var data = attr.data
       data.value = oldValue
-      attr.internalOwnerElement = (jsNew AttrDummyElementObj(
+      attr.internalOwnerElement = (element.realm.jsNew AttrDummyElementObj(
         internalNext: attr.asNode.document.asNode,
         attrs: newAttrDataList(data)
       )).asElement # works even if jsNew produces nil
@@ -5916,7 +5931,7 @@ proc getDOMTokenList*(element: Element; arr: DOMTokenArray; name: StaticAtom):
     DOMTokenList =
   var list = element.getAccessor(name) as DOMTokenList
   if list == nil:
-    list = jsNew DOMTokenListObj(
+    list = element.realm.jsNew DOMTokenListObj(
       element: element,
       toks: arr
     )
@@ -5930,7 +5945,7 @@ proc shadowRoot(this: Element): ShadowRoot =
 
 proc attachShadowInternal(this: Element; init: ShadowRootInit;
     customElements: CustomElementRegistry): ShadowRoot =
-  let shadow = jsNew ShadowRootObj(
+  let shadow = this.asNode.document.realm.jsNew ShadowRootObj(
     host: this,
     mode: init.mode,
     delegatesFocus: init.delegatesFocus,
@@ -6005,7 +6020,7 @@ jsClassPublicDef(Element):
   proc attributes(element: Element): NamedNodeMap {.jsnfget.} =
     var map = element.getCachedAttributes()
     if map == nil:
-      map = jsNew NamedNodeMapObj(element: element)
+      map = element.realm.jsNew NamedNodeMapObj(element: element)
       if map != nil:
         element.addAccessor(map.asElementAccessor, satAttributes)
     map
@@ -6162,24 +6177,25 @@ jsClassPublicDef(Element):
     return JS_UNDEFINED
 
   proc getBoundingClientRect(element: Element): DOMRect {.jsfunc.} =
-    let window = element.asNode.document.window
+    let ctx = element.realm
+    let window = ctx.getWindow()
     if window == nil:
-      return jsNew DOMRectObj()
+      return ctx.jsNew DOMRectObj()
     if window.settings.scripting == smApp:
       window.ensureLayout(element)
       let objs = getClientRects(element, firstOnly = true, blockOnly = false)
       if objs.len > 0:
         return objs[0]
-      return jsNew DOMRectObj()
+      return ctx.jsNew DOMRectObj()
     var width = float64(dummyAttrs.ppc)
     var height = float64(dummyAttrs.ppl)
     let img = element as HTMLImageElement
     if img != nil:
       (width, height) = img.getImageRect()
-    jsNew DOMRectObj(width: width, height: height)
+    ctx.jsNew DOMRectObj(width: width, height: height)
 
   proc getClientRects(element: Element): DOMRectList {.jsnfunc.} =
-    let res = jsNew DOMRectListObj()
+    let res = element.realm.jsNew DOMRectListObj()
     if res != nil:
       let window = element.asNode.document.window
       if window != nil:
@@ -6383,7 +6399,8 @@ jsClassPublicDef(Element):
 
   proc style(element: Element): CSSStyleDeclaration {.jsnfget.} =
     if element.cachedStyle == nil:
-      element.cachedStyle = newCSSStyleDeclaration(element, str(""))
+      element.cachedStyle = element.realm.newCSSStyleDeclaration(element,
+        str(""))
     return element.cachedStyle
 
   proc setStyle(ctx: JSContext; element: Element; s: sink CSSOMString) {.
@@ -6650,10 +6667,10 @@ proc merge*(a: var DependencyInfo; b: DependencyInfo) =
       if x notin a[t]:
         a[t].add(x)
 
-proc newCSSStyleDeclaration(element: Element; value: Str; computed = false;
-    readonly = false): CSSStyleDeclaration =
+proc newCSSStyleDeclaration(ctx: JSContext; element: Element; value: Str;
+    computed = false; readonly = false): CSSStyleDeclaration =
   # Note: element may be nil
-  jsNew CSSStyleDeclarationObj(
+  ctx.jsNew CSSStyleDeclarationObj(
     decls: value.parseDeclarations(),
     element: element,
     computed: computed,
@@ -7158,13 +7175,13 @@ jsClassPublicDef(HTMLElement):
   proc dataset(element: HTMLElement): DOMStringMap {.jsnfget.} =
     var dataset = element.asElement.getAccessor(satDataset) as DOMStringMap
     if dataset == nil:
-      dataset = jsNew DOMStringMapObj(target: element)
+      dataset = element.realm.jsNew DOMStringMapObj(target: element)
       if dataset != nil:
         element.asElement.addAccessor(dataset.asElementAccessor, satDataset)
     move(dataset)
 
   proc click(ctx: JSContext; element: HTMLElement) {.jsfunc.} =
-    let event = newEvent(satClick, element.asEventTarget, bubbles = true,
+    let event = ctx.newEvent(satClick, element.asEventTarget, bubbles = true,
       cancelable = true)
     if event != nil:
       let canceled = ctx.dispatch(element.asEventTarget, event)
@@ -7458,7 +7475,7 @@ proc findOpenDetailsInGroup(element: Element; value: Str): Element =
 proc toggleDetailsTask(ctx: JSContext; env: JSTaskEnv): Opt[void] =
   let env = DetailsTaskEnv(env)
   let element = move(env.element)
-  let event = newToggleEvent(satToggle.view(), ToggleEventInit(
+  let event = element.realm.newToggleEvent(satToggle.view(), ToggleEventInit(
     oldState: if env.oldState: satOpen.view() else: satClosed.view(),
     newState: if env.open: satOpen.view() else: satClosed.view()
   ))
@@ -7736,7 +7753,7 @@ proc fetchExternalModuleGraph(element: HTMLScriptElement; url: URL;
 proc fetchInlineModuleGraph(element: HTMLScriptElement; sourceText: Str;
     url: URL; options: ScriptOptions; onComplete: OnCompleteProc) =
   let window = element.asNode.document.window
-  let ctx = window.jsctx
+  let ctx = window.realm #TODO element realm?
   let res = ctx.newJSModuleScript(sourceText, url, options, window.settings)
   if JS_IsException(res.script.record):
     window.logException(res.script.baseURL)
@@ -7747,7 +7764,7 @@ proc fetchInlineModuleGraph(element: HTMLScriptElement; sourceText: Str;
 proc fetchDescendantsAndLink(element: HTMLScriptElement; script: Script;
     destination: RequestDestination; onComplete: OnCompleteProc) =
   let window = element.asNode.document.window
-  let ctx = window.jsctx
+  let ctx = window.realm #TODO element realm?
   let record = script.record
   if JS_ResolveModule(ctx, record.vc) < 0 or
       ctx.setImportMeta(record.vc, true) == fjErr:
@@ -7782,7 +7799,7 @@ proc onFinishFetchModule(response: Response; opaque: RootRef; success: bool) =
   let moduleType = env.moduleType
   let onComplete = env.onComplete
   let contentType = response.getContentType()
-  let ctx = window.jsctx
+  let ctx = window.realm #TODO element realm?
   if not success:
     let res = ScriptResult(t: srtNull)
     settings.moduleMap.put(url, moduleType, res)
@@ -7886,7 +7903,7 @@ proc execute*(element: HTMLScriptElement) =
     if JS_IsException(script.record.vc):
       window.logException(script.baseURL)
     else:
-      let ctx = window.jsctx
+      let ctx = window.realm #TODO element realm?
       if window.settings.scripting != smFalse:
         element.prepare(ctx)
         let rt = JS_GetRuntime(ctx)
@@ -8355,12 +8372,13 @@ htmlClassRaw(HTMLEmbedElement)
 # this is here so that we have access to all class ids
 proc newHTMLElementInternal(tagType: TagType; document: Document):
     HTMLElement =
+  let ctx = document.realm
   case tagType
   of ttTemplate:
     let content = document.createDocumentFragment()
     if content == nil:
       return HTMLElement(nil)
-    let templ = jsNew HTMLTemplateElementObj(content: content)
+    let templ = ctx.jsNew HTMLTemplateElementObj(content: content)
     if templ != nil:
       templ.content.host = templ.asElement
     return templ.asHTMLElement
@@ -8379,28 +8397,28 @@ proc newHTMLElementInternal(tagType: TagType; document: Document):
       )
     else:
       nil
-    return (jsNew HTMLCanvasElementObj(bitmap: bitmap)).asHTMLElement
-  of ttA: return (jsNew HTMLAnchorElementObj()).asHTMLElement
-  of ttLink: return (jsNew HTMLLinkElementObj()).asHTMLElement
-  of ttStyle: return (jsNew HTMLStyleElementObj()).asHTMLElement
+    return (ctx.jsNew HTMLCanvasElementObj(bitmap: bitmap)).asHTMLElement
+  of ttA: return (ctx.jsNew HTMLAnchorElementObj()).asHTMLElement
+  of ttLink: return (ctx.jsNew HTMLLinkElementObj()).asHTMLElement
+  of ttStyle: return (ctx.jsNew HTMLStyleElementObj()).asHTMLElement
   of ttScript:
-    return (jsNew HTMLScriptElementObj(forceAsync: true)).asHTMLElement
-  of ttBase: return (jsNew HTMLBaseElementObj()).asHTMLElement
-  of ttImg: return (jsNew HTMLImageElementObj()).asHTMLElement
-  of ttVideo: return (jsNew HTMLVideoElementObj()).asHTMLElement
-  of ttAudio: return (jsNew HTMLAudioElementObj()).asHTMLElement
-  of ttTable: return (jsNew HTMLTableElementObj()).asHTMLElement
-  of ttTr: return (jsNew HTMLTableRowElementObj()).asHTMLElement
+    return (ctx.jsNew HTMLScriptElementObj(forceAsync: true)).asHTMLElement
+  of ttBase: return (ctx.jsNew HTMLBaseElementObj()).asHTMLElement
+  of ttImg: return (ctx.jsNew HTMLImageElementObj()).asHTMLElement
+  of ttVideo: return (ctx.jsNew HTMLVideoElementObj()).asHTMLElement
+  of ttAudio: return (ctx.jsNew HTMLAudioElementObj()).asHTMLElement
+  of ttTable: return (ctx.jsNew HTMLTableElementObj()).asHTMLElement
+  of ttTr: return (ctx.jsNew HTMLTableRowElementObj()).asHTMLElement
   of ttTbody, ttThead, ttTfoot:
-    return (jsNew HTMLTableSectionElementObj()).asHTMLElement
-  of ttIframe: return (jsNew HTMLIFrameElementObj()).asHTMLElement
-  of ttFrame: return (jsNew HTMLFrameElementObj()).asHTMLElement
-  of ttObject: return (jsNew HTMLObjectElementObj()).asHTMLElement
-  of ttSlot: return (jsNew HTMLSlotElementObj()).asHTMLElement
-  of ttHead: return (jsNew HTMLHeadElementObj()).asHTMLElement
+    return (ctx.jsNew HTMLTableSectionElementObj()).asHTMLElement
+  of ttIframe: return (ctx.jsNew HTMLIFrameElementObj()).asHTMLElement
+  of ttFrame: return (ctx.jsNew HTMLFrameElementObj()).asHTMLElement
+  of ttObject: return (ctx.jsNew HTMLObjectElementObj()).asHTMLElement
+  of ttSlot: return (ctx.jsNew HTMLSlotElementObj()).asHTMLElement
+  of ttHead: return (ctx.jsNew HTMLHeadElementObj()).asHTMLElement
   of ttForm, ttInput, ttSelect, ttOption, ttButton, ttTextarea, ttOutput,
       ttLabel, ttArea:
-    return newHTMLElementForm(tagType)
+    return ctx.newHTMLElementForm(tagType)
   else: discard
   # These interfaces only have reflectors, which we can implement without a
   # Nim type.
@@ -8452,18 +8470,19 @@ proc newHTMLElementInternal(tagType: TagType; document: Document):
     HTMLElementDef.id
   else:
     HTMLUnknownElementDef.id
-  jsNewOf(HTMLElementObj(), classid)
+  ctx.jsNewOf(HTMLElementObj(), classid)
 
 #TODO custom elements
 proc newElement(document: Document; ctx: JSContext;
     localName, namespaceURI, tagName: sink CAtom): Element =
+  let ctx = document.realm
   let tagType = localName.toTagType()
   let element = if namespaceURI == satNamespaceHTML:
     newHTMLElementInternal(tagType, document).asElement
   elif namespaceURI == satNamespaceSVG:
-    newSVGElementInternal(tagType)
+    ctx.newSVGElementInternal(tagType)
   else:
-    jsNew ElementObj()
+    ctx.jsNew ElementObj()
   element.id = satUempty.view()
   element.slot = satUempty.view()
   element.custom = if localName.isValidCustomElementName():

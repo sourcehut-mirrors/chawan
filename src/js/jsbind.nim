@@ -77,6 +77,7 @@ import std/macros
 import std/typetraits
 
 import js/constcharp
+import js/cutils
 import js/fromjs
 import js/jsnull
 import js/jsopaque
@@ -194,14 +195,6 @@ proc bindRealloc(s: JSMallocStateP; p: pointer; size: csize_t): pointer
     dec s.malloc_count
   res
 
-proc getForeignPtr*(val: JSValueConst): pointer =
-  # ugly hack, but it does the job
-  # (we always get a JSValue for mark, so we discriminate unbound foreign
-  # objects from bound ones by passing the former with a module tag)
-  if JS_VALUE_GET_TAG(val) == JS_TAG_FOREIGN_OBJ:
-    return JS_VALUE_GET_PTR(val)
-  return JS_GetOpaque(val, JS_GetClassID(val))
-
 proc jsFinalize(rt: JSRuntime; this: JSValueConst) {.cdecl.} =
   # We don't want to duplicate each finalizer, so we store them in a global
   # registry and invoke them in the end.
@@ -216,9 +209,6 @@ proc jsFinalize(rt: JSRuntime; this: JSValueConst) {.cdecl.} =
     classid = JS_GetForeignClassID(p)
   for fin in rt.getOpaque().finalizers(classid):
     fin(rt, p)
-  if JS_VALUE_GET_TAG(this) == JS_TAG_OBJECT:
-    # called from JSValue finalizer, so the opaque was not free'd
-    JS_FreeForeignObjectMemory(rt, p)
 
 proc jsMark(rt: JSRuntime; this: JSValueConst; markFunc: JS_MarkFunc)
     {.cdecl.} =
@@ -298,22 +288,6 @@ proc newDummyContext*(rt: JSRuntime): JSContext =
   ## runtime-specific things such as class ids.)
   return JS_NewContextRaw(rt)
 
-proc free*(ctx: JSContext) =
-  ## Free the JSContext and associated resources.
-  ## Note: this is not an alias of `JS_FreeContext`; `free` also frees various
-  ## JSValues stored on context startup by `newJSContext`.
-  let opaque = ctx.getOpaque()
-  if opaque != nil:
-    let globalObj = move(opaque.globalObj)
-    if globalObj != nil:
-      let rt = JS_GetRuntime(ctx)
-      JS_FreeForeignObject(rt, globalObj)
-    JS_SetContextOpaque(ctx, nil)
-    {.cast(raises: []).}:
-      `=destroy`(opaque[])
-    dealloc(opaque)
-  JS_FreeContext(ctx)
-
 proc free*(rt: JSRuntime) =
   ## Free the JSRuntime `rt` and unset it as the global runtime.
   let rtOpaque = rt.getOpaque()
@@ -332,10 +306,12 @@ proc setGlobal(ctx: JSContext; obj: pointer): JSCode =
   ## Set the global variable to the reference `obj`.
   let ctxOpaque = ctx.getOpaque()
   if ctxOpaque != nil:
+    var isNew: JS_BOOL
     let rt = JS_GetRuntime(ctx)
-    let dummy = ?ctx.newObjectClass(ctxOpaque.gclass)
-    JS_SetForeignOpaque(rt, obj, dummy.toJSValue())
-    JS_SetOpaque(dummy.value, obj)
+    let obj = JS_DupForeignObject(rt, obj)
+    let ret = JS_ForeignObjectToValue(ctx, obj, JS_UNDEFINED.vc, isNew)
+    let dummy = ?tryTraceObj(ret)
+    chaAssert isNew != 0
     ctxOpaque.globalObj = JS_DupForeignObject(rt, obj)
     let sym = ?trace(JS_NewPrivateSymbol(ctx))
     let atom = JS_ValueToAtom(ctx, sym.vc)

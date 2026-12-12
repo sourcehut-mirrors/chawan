@@ -64,7 +64,7 @@ jsNamespaceDef(Util):
       ps.sclose()
       return JS_ThrowTypeError(ctx, "not a file")
     let name = path.toStr().afterLast('/')
-    ctx.toJSNew(newWebFile(name, ps.fd))
+    ctx.toJSNew(ctx.newWebFile(name, ps.fd))
 
   proc convertSize(n: float64): Str {.jsstfunc.} =
     cowstr.convertSize(uint64(n))

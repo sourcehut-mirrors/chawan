@@ -93,7 +93,7 @@ proc parseMethod(ctx: JSContext; s: DOMString): Opt[HttpMethod] =
 
 proc fireProgressEvent(window: Window; target: EventTarget; name: StaticAtom;
     loaded, length: int64) =
-  window.jsctx.fireProgressEvent(target, name, loaded, length)
+  window.realm.fireProgressEvent(target, name, loaded, length)
 
 proc fireReadyStateChangeEvent(window: Window; target: XMLHttpRequest) =
   window.fireEvent(satReadystatechange, target.asEventTarget, bubbles = false,
@@ -114,7 +114,7 @@ proc checkSendFlag(ctx: JSContext; this: XMLHttpRequest): Opt[void] =
 
 proc errorSteps(window: Window; this: XMLHttpRequest; name: StaticAtom) =
   this.readyState = xhrsDone
-  this.response = makeNetworkError()
+  this.response = this.realm.makeNetworkError()
   this.flags.excl(xhrfSend)
   if xhrfSync notin this.flags:
     window.fireReadyStateChangeEvent(this)
@@ -189,7 +189,7 @@ proc onFinishXHR(response: Response; opaque: RootRef; success: bool) =
       window.fireProgressEvent(this.asEventTarget, satLoadend, recvLen,
         opaque.len)
   else:
-    this.response = makeNetworkError()
+    this.response = this.realm.makeNetworkError()
     discard window.handleErrors(this, nil)
 
 proc sendAsync(opaque: RootRef; response: Response) =
@@ -197,7 +197,7 @@ proc sendAsync(opaque: RootRef; response: Response) =
   let this = env.this
   let window = env.window
   if response == nil:
-    this.response = makeNetworkError()
+    this.response = this.realm.makeNetworkError()
     discard window.handleErrors(this, nil)
     env.this = XMLHttpRequest(nil)
     env.window = Window(nil)
@@ -240,12 +240,12 @@ jsClassDef(XMLHttpRequest):
     ctx.addEventGetSet(classDef.id, satReadystatechange)
 
   proc newXMLHttpRequest(ctx: JSContext): XMLHttpRequest {.jsctor.} =
-    let upload = jsNew XMLHttpRequestUploadObj()
+    let upload = ctx.jsNew XMLHttpRequestUploadObj()
     let headers = newHeaders(hgRequest)
-    let response = makeNetworkError()
-    if upload == nil or headers == nil or response ==  nil:
+    let response = ctx.makeNetworkError()
+    if upload == nil or headers == nil or response == nil:
       return XMLHttpRequest(nil)
-    jsNew XMLHttpRequestObj(
+    ctx.jsNew XMLHttpRequestObj(
       upload: upload,
       headers: headers,
       responseObject: trace(JS_UNDEFINED),
@@ -290,7 +290,7 @@ jsClassDef(XMLHttpRequest):
       this.flags.incl(xhrfSync)
     this.requestMethod = httpMethod
     this.headers = newHeaders(hgRequest)
-    this.response = makeNetworkError()
+    this.response = ctx.makeNetworkError()
     this.received = initGrowbuf()
     this.requestURL = parsedURL
     #TODO response object, received bytes
@@ -390,7 +390,7 @@ jsClassDef(XMLHttpRequest):
           response.onFinishXHR(opaque, true)
           return ok()
       let res = window.handleErrors(this, ctx)
-      this.response = makeNetworkError()
+      this.response = ctx.makeNetworkError()
       ?res
     ok()
 
