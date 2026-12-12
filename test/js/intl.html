@@ -8,6 +8,11 @@ assert(desc.configurable);
 assert(desc.writable);
 assert(!desc.enumerable);
 {
+	/* Intl */
+	assertDeepEquals(Intl.getCanonicalLocales("en"), ["en"]);
+	assertDeepEquals(Intl.getCanonicalLocales(["en"]), ["en"]);
+}
+{
 	/* NumberFormat */
 	assertEquals(Intl.NumberFormat().format("1"), "1");
 	const kb = Intl.NumberFormat("en", {unit: "kilobyte", style: "unit"});

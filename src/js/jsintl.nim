@@ -99,29 +99,36 @@ type
   ListFormat = JSRef[ListFormatObj]
 
 # Intl
+proc addCanonicalLocale(tags: var seq[Str]; ctx: JSContext;
+    locale: JSValueConst; filter: bool): JSCode =
+  #TODO InitializedLocale
+  var tag: Str
+  ?ctx.fromJS(locale, tag)
+  #TODO validate
+  if tag notin tags and (not filter or tag == "en" or tag.startsWith("en")):
+    tags.add(tag)
+  fjOk
+
 proc canonicalizeLocales(ctx: JSContext; val: JSValueConst; filter: bool):
     JSValue =
   if JS_IsUndefined(val):
     return JS_NewArray(ctx)
   #TODO InitializedLocale, actually validate locales, dedup
-  let len = ?ctx.getLengthInt(val)
   var tags: seq[Str]
-  for k in 0 ..< len:
-    let prop = ?JS_NewAtomUInt32(ctx, uint32(k))
-    let has = JS_HasProperty(ctx, val, prop)
-    if has < 0:
-      return JS_EXCEPTION
-    if has > 0:
-      let locale = ?trace(JS_GetPropertyUint32(ctx, val, uint32(k)))
-      if not JS_IsString(locale) and not JS_IsObject(locale):
-        return JS_ThrowTypeError(ctx, "unexpected locale type")
-      #TODO InitializedLocale
-      var tag: Str
-      ?ctx.fromJSFree(locale.toJSValue(), tag)
-      #TODO validate
-      if tag notin tags and
-          (not filter or tag == "en" or tag.startsWith("en")):
-        tags.add(tag)
+  if JS_IsString(val):
+    ?tags.addCanonicalLocale(ctx, val, filter)
+  else:
+    let len = ?ctx.getLengthInt(val)
+    for k in 0 ..< len:
+      let prop = ?JS_NewAtomUInt32(ctx, uint32(k))
+      let has = JS_HasProperty(ctx, val, prop)
+      if has < 0:
+        return JS_EXCEPTION
+      if has > 0:
+        let locale = ?trace(JS_GetPropertyUint32(ctx, val, uint32(k)))
+        if not JS_IsString(locale) and not JS_IsObject(locale):
+          return JS_ThrowTypeError(ctx, "unexpected locale type")
+        ?tags.addCanonicalLocale(ctx, locale.vc, filter)
   ctx.toJS(tags)
 
 jsNamespaceDef(Intl):
@@ -292,6 +299,10 @@ jsClassDef(DateTimeFormat):
 
   proc format(this: DateTimeFormat; s: DOMString): DOMString {.jsfunc.} =
     s #TODO
+
+  proc supportedLocalesOfDTF(ctx: JSContext; locales = JS_UNDEFINED.vc;
+      options = JS_UNDEFINED.vc): JSValue {.jsstfunc: "supportedLocalesOf".} =
+    return ctx.canonicalizeLocales(locales, filter = true)
 
 # PluralRules
 jsClassDef(PluralRules):
