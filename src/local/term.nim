@@ -427,8 +427,8 @@ const TermdescMap = [
   # query.
   ttXterm: XtermCompatible + {tfLegacyColorSGR},
   # yaft supports Sixel, but can't tell us so in DA1.
-  ttYaft: XtermCompatible + {tfSixel, tfBleedsAPC} -
-    {tfAltScreen, tfFastScroll, tfLegacyColorSGR},
+  ttYaft: XtermCompatible + {tfSixel, tfBleedsAPC, tfLegacyColorSGR} -
+    {tfAltScreen, tfFastScroll},
   # zellij advertises Sixel, but it's completely broken.
   ttZellij: XtermCompatible + TrueColorFlag,
 ]
