@@ -41,7 +41,7 @@ type
   # * Moo: \u00F3 (encoded as latin-1) -> headers.get("moo") produces U+00F3
   HTTPHeader* = tuple[name, value: ByteString]
 
-  HeaderList = seq[HTTPHeader]
+  HeaderList* = seq[HTTPHeader]
 
   HeaderListConst = openArray[HTTPHeader]
 
@@ -80,19 +80,6 @@ proc sreadList*(r: var PacketReader; headers: Headers): PacketCode =
 proc swriteList*(w: var PacketWriter; headers: Headers) =
   w.swrite(headers.list)
 
-proc sread*(r: var PacketReader; headers: var Headers): PacketCode =
-  var has: bool
-  ?r.sread(has)
-  if has:
-    var obj: HeadersObj
-    ?r.sread(obj.list)
-    headers = jsNew obj
-    if headers != nil:
-      headers.sort()
-  else:
-    headers = Headers(nil)
-  ok()
-
 proc swrite*(w: var PacketWriter; headers: Headers) =
   w.swrite(headers != nil)
   if headers != nil:
@@ -107,6 +94,9 @@ iterator pairs*(this: Headers): tuple[name, value: lent ByteString] =
 iterator allPairs*(headers: Headers): tuple[name, value: lent ByteString] =
   for (name, value) in headers.list:
     yield (name, value)
+
+proc toList*(headers: Headers): HeaderList =
+  headers.list
 
 proc sort*(list: var HeaderList) =
   list.sort(proc(a, b: HTTPHeader): int = cmpIgnoreCase(a.name, b.name))
@@ -312,9 +302,6 @@ proc newHeaders*(guard: HeaderGuard; list: sink seq[HTTPHeader]): Headers =
     headers.list = move(list)
     headers.sort()
   return headers
-
-proc clone*(headers: Headers): Headers =
-  jsNew HeadersObj(guard: headers.guard, list: headers.list)
 
 proc add*(headers: Headers; name, value: ByteString) =
   headers.add(name, value, headers.lowerBound(name))

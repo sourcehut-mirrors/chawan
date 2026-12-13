@@ -63,7 +63,7 @@ proc loadConfig*(forkserver: ForkServer; config: Config;
     ))
     # client config for pager
     w.swrite(LoaderClientConfig(
-      defaultHeaders: config{"defaultHeaders"},
+      defaultHeaders: config{"defaultHeaders"}.toList(),
       proxy: config{"proxy"},
       allowSchemes: {SchemeType.low..SchemeType.high}
     ))

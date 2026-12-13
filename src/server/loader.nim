@@ -1545,8 +1545,8 @@ proc loadResource(ctx: var LoaderContext; client: ClientHandle;
 
 proc setupRequestDefaults(request: var RawRequest; config: LoaderClientConfig;
     credentials: bool) =
-  for k, v in config.defaultHeaders.allPairs:
-    request.headers.addIfNotFound(k, v)
+  for it in config.defaultHeaders:
+    request.headers.addIfNotFound(it.name, it.value)
   if config.cookieJar != nil and credentials:
     let cookie = config.cookieJar.serialize(request.url, http = true)
     if cookie != "":

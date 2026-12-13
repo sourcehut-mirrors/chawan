@@ -1127,7 +1127,7 @@ proc applySiteconf(pager: Pager; ctx: JSContext; url: URL;
   flags.toggleIf(bifRefererFrom, pager.config{"refererFrom"})
   loaderConfig = LoaderClientConfig(
     originURL: url,
-    defaultHeaders: pager.config{"defaultHeaders"},
+    defaultHeaders: pager.config{"defaultHeaders"}.toList(),
     cookiejar: nil,
     proxy: pager.config{"proxy"},
     allowSchemes: {stData, stCache, stStream},
@@ -1201,12 +1201,18 @@ proc applySiteconf(pager: Pager; ctx: JSContext; url: URL;
         chaAssert e.opt == coDefaultHeaders
         let init = e.headers
         if init.clear:
-          loaderConfig.defaultHeaders = newHeaders(hgRequest, init.s)
+          loaderConfig.defaultHeaders = init.s
+          loaderConfig.defaultHeaders.sort()
         else:
-          let headers = loaderConfig.defaultHeaders.clone()
-          for it in init.s:
-            headers[it.name] = it.value
-          loaderConfig.defaultHeaders = headers
+          var headers = move(loaderConfig.defaultHeaders)
+          headers.add(init.s)
+          headers.sort()
+          for it in headers.mitems:
+            if loaderConfig.defaultHeaders.len <= 0 or
+                it.name != loaderConfig.defaultHeaders[^1].name:
+              loaderConfig.defaultHeaders.add(move(it))
+            else:
+              loaderConfig.defaultHeaders[^1] = move(it)
       else: chaAssert false
   if result.images:
     result.imageTypes = pager.mimeTypes.image

@@ -463,7 +463,6 @@ jsClassPublicDef(BufferInit):
 
   proc mark(rt: JSRuntime; init: BufferInit; markFunc: JS_MarkFunc) {.jsmark.} =
     rt.markObj(init.loaderConfig.originURL, markFunc)
-    rt.markObj(init.loaderConfig.defaultHeaders, markFunc)
     rt.markObj(init.loaderConfig.proxy, markFunc)
 
   proc newBufferInit*(url: URL; init: BufferInit): BufferInit {.jsctor.} =

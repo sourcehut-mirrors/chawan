@@ -90,7 +90,7 @@ type
     originURL*: URL
     originIp*: Str
     cookieJar*: CookieJar
-    defaultHeaders*: Headers
+    defaultHeaders*: HeaderList
     proxy*: URL
     allowSchemes*: set[SchemeType]
     insecureSslNoVerify*: bool
