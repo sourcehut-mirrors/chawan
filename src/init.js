@@ -2314,7 +2314,7 @@ const ReTextStart = /\S/gu;
             });
             if (text == null)
                 return iface.readCanceled();
-            const res2 = await iface.readSuccess(text, -1);
+            const res2 = await iface.readSuccess(text);
             if (res2 != null)
                 return this.#onclick(res2);
             break;
@@ -2322,7 +2322,7 @@ const ReTextStart = /\S/gu;
             const text = await pager.openEditor(res.value);
             if (text == null)
                 return iface.readCanceled();
-            return iface.readSuccess(text, -1);
+            return iface.readSuccess(text);
         } case "read-file": {
             const text = await pager.setLineEdit("download",
                                                  "(Upload)Filename: ");
