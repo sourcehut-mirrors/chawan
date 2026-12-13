@@ -1512,8 +1512,8 @@ jsClassPublicDef(BufferInterface):
     return addPromise[LoadResult](ctx, iface)
 
   proc readSuccess(ctx: JSContext; iface: BufferInterface; s: Str;
-      blob = jsNull(WebFile)): JSValue {.jsfunc.} =
-    let fd = if blob != nil: dup(WebFile(blob).fd) else: -1
+      blob = WebFile(nil)): JSValue {.jsfunc.} =
+    let fd = if blob != nil: dup(blob.fd) else: -1
     ctx.withPacketWriter iface, bcReadSuccess, w:
       w.swrite(s.toOpenArray())
       w.swrite(fd != -1)
