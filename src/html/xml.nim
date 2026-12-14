@@ -111,6 +111,7 @@ proc loadSVGFinish(opaque: RootRef; response: Response) =
     contentType: str("image/svg+xml"),
     vector: true
   )
+  env.bmp = bitmap
   for svg in env.shared:
     let svg {.cursor.} = svg[]
     if svg != nil:

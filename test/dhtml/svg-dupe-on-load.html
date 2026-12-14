@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<div style="width: 2em">
+<svg id=s style="display: inline" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="50" r="50" fill="rgb(0, 255, 0)" /></svg>
+<div id=x></div>
+</div>
+<div>
+test
+</div>
+<script>
+window.onload = () => {
+	x.insertBefore(s.cloneNode(true), null)
+}
+</script>

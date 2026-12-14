@@ -53,7 +53,6 @@ import utils/lrewrap
 import utils/luwrap
 import utils/opt
 import utils/strwidth
-import utils/tabutil
 import utils/twtstr
 
 type
@@ -1518,7 +1517,6 @@ proc toggleImages(bc: BufferContext; handle: PagerHandle): bool {.
     proxy: pfTask.} =
   bc.config.images = not bc.config.images
   bc.window.settings.images = bc.config.images
-  bc.window.svgCache.clear()
   for element in bc.document.asParentNode.descendants:
     if (let img = element as HTMLImageElement; img != nil):
       bc.window.loadImage(img)
