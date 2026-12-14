@@ -107,6 +107,7 @@ proc loadSVGFinish(opaque: RootRef; response: Response) =
     contentType: "image/svg+xml",
     vector: true
   )
+  env.bmp = bitmap
   for svg in env.shared:
     svg.bitmap = bitmap
     svg.asElement.invalidate()
