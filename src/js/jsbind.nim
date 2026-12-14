@@ -166,35 +166,6 @@ template unforgeableFuns*(def: ChaClassDef): openArray[JSCFunctionListEntry] =
   else:
     toOpenArray((ptr UncheckedArray[JSCFunctionListEntry])(nil), 0, -1)
 
-proc bindMalloc(s: JSMallocStateP; size: csize_t): pointer {.cdecl.} =
-  if s.malloc_size + size > s.malloc_limit:
-    return nil
-  let diff = csize_t(getOccupiedMem()) - s.malloc_size
-  let res = alloc(size)
-  inc s.malloc_count
-  s.malloc_size = csize_t(getOccupiedMem()) - diff
-  res
-
-proc bindFree(s: JSMallocStateP; p: pointer) {.cdecl.} =
-  if p != nil:
-    let diff = csize_t(getOccupiedMem()) - s.malloc_size
-    dealloc(p)
-    dec s.malloc_count
-    s.malloc_size = csize_t(getOccupiedMem()) - diff
-
-proc bindRealloc(s: JSMallocStateP; p: pointer; size: csize_t): pointer
-    {.cdecl.} =
-  if s.malloc_size + size > s.malloc_limit:
-    return nil
-  let diff = csize_t(getOccupiedMem()) - s.malloc_size
-  let res = realloc(p, size)
-  s.malloc_size = csize_t(getOccupiedMem()) - diff
-  if p == nil and size > 0:
-    inc s.malloc_count
-  elif p != nil and size == 0:
-    dec s.malloc_count
-  res
-
 proc jsFinalize(rt: JSRuntime; this: JSValueConst) {.cdecl.} =
   # We don't want to duplicate each finalizer, so we store them in a global
   # registry and invoke them in the end.
@@ -246,61 +217,6 @@ proc jsMarkRaw(rt: JSRuntime; this: JSValueConst; markFunc: JS_MarkFunc)
     mark(rt, p, markFunc)
   when defined(debug):
     rt.getOpaque().marking = marking
-
-proc newJSRuntime*(): JSRuntime =
-  ## Instantiate a `JSRuntime` that uses Nim's allocator.
-  var mf {.global.} = JSMallocFunctions(
-    js_malloc: bindMalloc,
-    js_free: bindFree,
-    js_realloc: bindRealloc,
-    js_malloc_usable_size: nil
-  )
-  return JS_NewRuntime2(addr mf, nil)
-
-proc setGlobalRuntime*(rt: JSRuntime) =
-  let opaque = create(JSRuntimeOpaqueObj)
-  JS_SetRuntimeOpaque(rt, opaque)
-  globalRuntime = rt
-
-proc newGlobalJSRuntime*(): JSRuntime =
-  let rt = newJSRuntime()
-  if rt != nil:
-    setGlobalRuntime(rt)
-  return rt
-
-proc newJSContext*(rt: JSRuntime): JSContext =
-  ## Instantiate a `JSContext` with an appropriate opaque.
-  ## Returns nil on OOM.
-  let ctx = JS_NewContext(rt)
-  if ctx == nil:
-    return nil
-  let opaque = newJSContextOpaque(ctx)
-  if opaque == nil:
-    JS_FreeContext(ctx)
-    return nil
-  JS_SetContextOpaque(ctx, opaque)
-  return ctx
-
-proc newDummyContext*(rt: JSRuntime): JSContext =
-  ## Instantiate a dummy `JSContext` that is only useful for setting up the
-  ## runtime.  Used in no-JS buffers.  (When running JS-specific init, we
-  ## check whether getOpaque returns nil; if so, we only init
-  ## runtime-specific things such as class ids.)
-  return JS_NewContextRaw(rt)
-
-proc free*(rt: JSRuntime) =
-  ## Free the JSRuntime `rt` and unset it as the global runtime.
-  let rtOpaque = rt.getOpaque()
-  rtOpaque.enumMap = @[]
-  rtOpaque.unhandledPromises = @[]
-  rtOpaque.tasksHead = nil
-  rtOpaque.tasksTail = nil
-  rtOpaque.filterReason = JSObject(nil)
-  JS_FreeRuntime(rt)
-  # free opaque after runtime to preserve class data for mark & finalization
-  `=destroy`(rtOpaque[])
-  dealloc(rtOpaque)
-  globalRuntime = nil
 
 proc setGlobal(ctx: JSContext; obj: pointer): JSCode =
   ## Set the global variable to the reference `obj`.

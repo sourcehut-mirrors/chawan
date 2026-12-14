@@ -97,7 +97,6 @@ type
     gclass*: JSClassID # class ID of the global object
     ctors*: seq[JSObject] # class ID -> constructor
     global*: JSObject
-    strRefs: array[JSStrRef, JSAtom]
     funRefs*: array[JSFunctionRef, JSCallback]
     objRefs*: array[JSObjectRef, JSObject]
     globalObj*: pointer
@@ -142,17 +141,18 @@ type
   JSRuntimeOpaqueObj* = object
     classes*: seq[JSClassData] # JSClassID -> data
     enumMap*: seq[EnumMapEntry]
+    strRefs: array[JSStrRef, JSAtom]
     tasksHead*: JSTask
     tasksTail*: JSTask
-    load: int
+    initialized: bool
     mutationJobQueued*: bool
     inMicrotaskCheckpoint*: bool
     inScript*: bool
+    when defined(debug):
+      marking*: bool
     logExceptionCb*: proc(ctx: JSContext) {.nimcall, raises: [].}
     unhandledPromises*: seq[tuple[promise, reason: JSValueTraced]]
     filterReason*: JSObject # reason to filter (for quit() in pager)
-    when defined(debug):
-      marking*: bool
 
   JSRuntimeOpaque* = ptr JSRuntimeOpaqueObj
 
@@ -189,31 +189,6 @@ proc newJSContextOpaque*(ctx: JSContext): JSContextOpaque =
   let opaque = create(JSContextOpaqueObj)
   opaque.global = traceObj(JS_GetGlobalObject(ctx))
   var fail = false
-  for s in JSStrRef.low..jsyIterator.pred:
-    let ss = $s
-    let atom = JS_NewAtomLen(ctx, ss.toCStringConst, csize_t(ss.len))
-    if atom == JS_ATOM_NULL:
-      fail = true
-    opaque.strRefs[s] = atom
-  let sym = JS_GetPropertyStr(ctx, opaque.global.value, cstringConst("Symbol"))
-  if not JS_IsException(sym.vc):
-    for s in jsyIterator..<jszSearchParams:
-      let val = JS_GetPropertyStr(ctx, sym.vc, s.toStr().toCStringConst())
-      if not JS_IsException(val.vc):
-        opaque.strRefs[s] = JS_ValueToAtom(ctx, val.vc)
-        JS_FreeValue(ctx, val)
-      else:
-        fail = true
-    JS_FreeValue(ctx, sym)
-  else:
-    fail = true
-  for s in jszSearchParams..JSStrRef.high:
-    let val = JS_NewPrivateSymbol(ctx)
-    if not JS_IsException(val.vc):
-      opaque.strRefs[s] = JS_ValueToAtom(ctx, val.vc)
-      JS_FreeValue(ctx, val)
-    else:
-      fail = true
   for s, it in opaque.objRefs.mpairs:
     let ss = $s
     let val = JS_Eval(ctx, ss.toCStringConst, csize_t(ss.len),
@@ -269,6 +244,125 @@ proc getOpaque*(val: JSValueConst): pointer =
     return JS_GetOpaque(val, JS_GetClassID(val))
   return nil
 
+proc initWithContext(rt: JSRuntime; ctx: JSContext): Opt[void] =
+  let opaque = rt.getOpaque()
+  if opaque.initialized:
+    return ok()
+  for s in JSStrRef.low..jsyIterator.pred:
+    let ss = $s
+    let atom = JS_NewAtomLen(ctx, ss.toCStringConst, csize_t(ss.len))
+    if atom == JS_ATOM_NULL:
+      return err()
+    opaque.strRefs[s] = atom
+  let global = traceObj(JS_GetGlobalObject(ctx))
+  let sym = trace(JS_GetPropertyStr(ctx, global.value, cstringConst("Symbol")))
+  if JS_IsException(sym.vc):
+    return err()
+  for s in jsyIterator..<jszSearchParams:
+    let ss = $s
+    let val = JS_GetPropertyStr(ctx, sym.vc, ss.toCStringConst)
+    if JS_IsException(val.vc):
+      return err()
+    opaque.strRefs[s] = JS_ValueToAtom(ctx, val.vc)
+    JS_FreeValue(ctx, val)
+  for s in jszSearchParams..JSStrRef.high:
+    let val = JS_NewPrivateSymbol(ctx)
+    if JS_IsException(val.vc):
+      return err()
+    opaque.strRefs[s] = JS_ValueToAtom(ctx, val.vc)
+    JS_FreeValue(ctx, val)
+  opaque.initialized = true
+  ok()
+
+proc bindMalloc(s: JSMallocStateP; size: csize_t): pointer {.cdecl.} =
+  if s.malloc_size + size > s.malloc_limit:
+    return nil
+  let diff = csize_t(getOccupiedMem()) - s.malloc_size
+  let res = alloc(size)
+  inc s.malloc_count
+  s.malloc_size = csize_t(getOccupiedMem()) - diff
+  res
+
+proc bindFree(s: JSMallocStateP; p: pointer) {.cdecl.} =
+  if p != nil:
+    let diff = csize_t(getOccupiedMem()) - s.malloc_size
+    dealloc(p)
+    dec s.malloc_count
+    s.malloc_size = csize_t(getOccupiedMem()) - diff
+
+proc bindRealloc(s: JSMallocStateP; p: pointer; size: csize_t): pointer
+    {.cdecl.} =
+  if s.malloc_size + size > s.malloc_limit:
+    return nil
+  let diff = csize_t(getOccupiedMem()) - s.malloc_size
+  let res = realloc(p, size)
+  s.malloc_size = csize_t(getOccupiedMem()) - diff
+  if p == nil and size > 0:
+    inc s.malloc_count
+  elif p != nil and size == 0:
+    dec s.malloc_count
+  res
+
+proc newJSRuntime*(): JSRuntime =
+  ## Instantiate a `JSRuntime` that uses Nim's allocator.
+  var mf {.global.} = JSMallocFunctions(
+    js_malloc: bindMalloc,
+    js_free: bindFree,
+    js_realloc: bindRealloc,
+    js_malloc_usable_size: nil
+  )
+  return JS_NewRuntime2(addr mf, nil)
+
+proc setGlobalRuntime*(rt: JSRuntime) =
+  let opaque = create(JSRuntimeOpaqueObj)
+  JS_SetRuntimeOpaque(rt, opaque)
+  globalRuntime = rt
+
+proc newGlobalJSRuntime*(): JSRuntime =
+  let rt = newJSRuntime()
+  if rt != nil:
+    setGlobalRuntime(rt)
+  return rt
+
+proc newJSContext*(rt: JSRuntime): JSContext =
+  ## Instantiate a `JSContext` with an appropriate opaque.
+  ## Returns nil on OOM.
+  let ctx = JS_NewContext(rt)
+  if ctx == nil:
+    return nil
+  if rt.initWithContext(ctx).isErr:
+    JS_FreeContext(ctx)
+    return nil
+  let opaque = newJSContextOpaque(ctx)
+  if opaque == nil:
+    JS_FreeContext(ctx)
+    return nil
+  JS_SetContextOpaque(ctx, opaque)
+  return ctx
+
+proc newDummyContext*(rt: JSRuntime): JSContext =
+  ## Instantiate a dummy `JSContext` that is only useful for setting up the
+  ## runtime.  Used in no-JS buffers.  (When running JS-specific init, we
+  ## check whether getOpaque returns nil; if so, we only init
+  ## runtime-specific things such as class ids.)
+  return JS_NewContextRaw(rt)
+
+proc free*(rt: JSRuntime) =
+  ## Free the JSRuntime `rt` and unset it as the global runtime.
+  let rtOpaque = rt.getOpaque()
+  rtOpaque.enumMap = @[]
+  rtOpaque.unhandledPromises = @[]
+  rtOpaque.tasksHead = nil
+  rtOpaque.tasksTail = nil
+  rtOpaque.filterReason = JSObject(nil)
+  for atom in rtOpaque.strRefs.mitems:
+    atom = JS_ATOM_NULL
+  JS_FreeRuntime(rt)
+  # free opaque after runtime to preserve class data for mark & finalization
+  `=destroy`(rtOpaque[])
+  dealloc(rtOpaque)
+  globalRuntime = nil
+
 proc putEnums0(ctx: JSContext; entry: var EnumMapEntry;
     atoms: openArray[string]): bool =
   entry.enums = newSeqOfCap[EnumMapItem](atoms.len)
@@ -299,7 +393,7 @@ proc getName*(rt: JSRuntime; classid: JSClassID): string =
   $rt.getOpaque().classes[int(classid)].name
 
 proc getAtom*(ctx: JSContext; jst: JSStrRef): lent JSAtom =
-  ctx.getOpaque().strRefs[jst]
+  JS_GetRuntime(ctx).getOpaque().strRefs[jst]
 
 proc queueTask2(rtOpaque: JSRuntimeOpaque; task: sink JSTask) =
   if rtOpaque.tasksTail == nil:

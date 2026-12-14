@@ -13,7 +13,7 @@ import io/packetreader
 import io/packetwriter
 import io/poll
 import js/fromjs
-import js/jsbind
+import js/jsopaque
 import js/jsref
 import js/quickjs
 import local/bufferiface

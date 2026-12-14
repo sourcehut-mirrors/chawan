@@ -1,6 +1,7 @@
 import std/unittest
 
 import js/jsbind
+import js/jsopaque
 import js/jsref
 import js/jsutils
 import js/quickjs

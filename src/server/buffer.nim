@@ -33,7 +33,6 @@ import io/packetwriter
 import io/poll
 import io/timeout
 import js/fromjs
-import js/jsbind
 import js/jsopaque
 import js/jsref
 import js/jstypes
