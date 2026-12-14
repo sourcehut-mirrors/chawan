@@ -1212,8 +1212,9 @@ proc fireLoadTask(ctx: JSContext; env: JSTaskEnv): Opt[void] =
 
 proc loadImageFinish(opaque: RootRef; response: Response) =
   let cachedURL = CachedURLImage(opaque)
-  #TODO this won't work with iframes (window may be nil)
-  let window {.cursor.} = cachedURL.window[]
+  let window = cachedURL.window[]
+  if window == nil:
+    return
   let shared = move(cachedURL.shared)
   if response == nil:
     window.imageLoaded()
@@ -1238,7 +1239,7 @@ proc loadImageFinish(opaque: RootRef; response: Response) =
   )
   cachedURL.bmp = bmp
   for share in shared:
-    let share {.cursor.} = share[]
+    let share = share[]
     if share != nil:
       share.bitmap = bmp
       share.asElement.invalidate()
@@ -1250,7 +1251,9 @@ proc loadImageFinish(opaque: RootRef; response: Response) =
 
 proc loadImage0(opaque: RootRef; response: Response) =
   let cachedURL = CachedURLImage(opaque)
-  let window {.cursor.} = cachedURL.window[]
+  let window = cachedURL.window[]
+  if window == nil:
+    return
   if response == nil:
     window.imageLoaded()
     return

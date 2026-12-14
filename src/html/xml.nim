@@ -88,8 +88,9 @@ proc getBitmapSVG(element: Element): NetworkBitmap {.exportc: "cha_$1".} =
 # Window extensions
 proc loadSVGFinish(opaque: RootRef; response: Response) =
   let env = CachedSVG(opaque)
-  #TODO this won't work with iframes (window may be nil)
-  let window {.cursor.} = env.window[]
+  let window = env.window[]
+  if window == nil:
+    return
   if response == nil: # no SVG module; give up
     window.imageLoaded()
     return
@@ -113,7 +114,7 @@ proc loadSVGFinish(opaque: RootRef; response: Response) =
   )
   env.bmp = bitmap
   for svg in env.shared:
-    let svg {.cursor.} = svg[]
+    let svg = svg[]
     if svg != nil:
       svg.bitmap = bitmap
       svg.asElement.invalidate()
