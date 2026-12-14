@@ -165,7 +165,7 @@ template isErr*(res: PacketCode): bool =
   res == pcErr
 
 proc readData*(r: var PacketReader; buffer: pointer; len: int): PacketCode =
-  if len > r.buffer.len:
+  if r.bufIdx + len > r.buffer.len:
     return r.err("out of packet bounds")
   if len > 0:
     copyMem(buffer, addr r.buffer[r.bufIdx], len)

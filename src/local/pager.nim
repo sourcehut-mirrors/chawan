@@ -792,6 +792,8 @@ proc loadCachedImage0(opaque: RootRef; response: Response) =
 
 proc loadCachedImage(pager: Pager; iface: BufferInterface; bmp: NetworkBitmap;
     width, height, offx, erry, dispw: int) =
+  if bifCrashed in iface.init.flags:
+    return # shareCachedItem will fail, so suppress its error message
   let cachedImage = CachedImage(
     bmp: bmp,
     width: width,
@@ -1831,7 +1833,9 @@ proc handleRead(pager: Pager; ctx: JSContext; fd: cint): JSValue =
         if pager.bufferIface == iface and iface.refreshStatus:
           pager.showAlerts()
         iface.refreshStatus = false
-      of irException: pager.console.writeException(ctx)
+      of irException:
+        pager.console.writeException(ctx)
+        pager.ifaceDead(ctx, iface)
       of irEOF: pager.ifaceDead(ctx, iface)
     elif data of MailcapWriteItem:
       pager.handleReadMailcap(MailcapWriteItem(data))
