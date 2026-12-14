@@ -12,7 +12,6 @@ import html/domexception
 import html/event
 import io/chafile
 import io/console
-import io/dynstream
 import io/timeout
 import js/constcharp
 import js/fromjs
@@ -150,7 +149,6 @@ type
     referrer*: Str
     internalPerformance: Performance # may be nil
     timeOrigin: float64
-    urandom*: PosixStream
     history*: History # may be nil
 
 # Forward declarations
@@ -495,20 +493,18 @@ jsClassRaw(CryptoDef, "Crypto"):
 
   proc getRandomValues(ctx: JSContext; crypto: Crypto;
       view: JSArrayBufferView): JSValue {.jsfunc.} =
-    let window = Window(crypto)
     var uv = ctx.getUnsafeView(view)
     if uv.t == JS_TYPED_ARRAY_UINT8C or uv.t > JS_TYPED_ARRAY_BIG_UINT64:
       return JS_ThrowDOMException(ctx, "TypeMismatchError",
         "Wrong typed array type")
     if uv.abuf.len > 65536:
       return JS_ThrowDOMException(ctx, "QuotaExceededError", "Too large array")
-    chaAssert window.urandom.readLoop(uv.toOpenArray()).isOk
+    fillWithRandomBytes(uv.toOpenArray())
     return JS_DupValue(ctx, view.value)
 
   proc randomUUID(crypto: Crypto): DOMString {.jsfunc.} =
-    let window = Window(crypto)
     var bytes: array[16, uint8]
-    chaAssert window.urandom.readLoop(bytes).isOk
+    fillWithRandomBytes(bytes.openArray())
     bytes[6] = (bytes[6] and not 0xF0'u8) or 0x40'u8
     bytes[8] = (bytes[8] and not 0xC0'u8) or 0x80'u8
     var buf = initGrowbufOfCap(36)
@@ -983,7 +979,6 @@ jsClassDef(Window):
     ctx.addEventGetSetObj(ctxOpaque.global, classDef.id, WindowEvents)
 
   proc finalize(rt: JSRuntime; window: Window) {.jsfin.} =
-    window.urandom.sclose()
     if window.history != nil:
       window.history.clear()
     window.settings.moduleMap.clear(rt)
@@ -1226,8 +1221,8 @@ proc registerAutoInitGetSet(ctx: JSContext; namespace: JSObject;
 proc newWindow*(ctx: JSContext; scripting: ScriptingMode;
     images, styling, autofocus: bool; headless: HeadlessMode;
     attrsp: ptr WindowAttributes; loader: FileLoader; url: URL;
-    urandom: sink PosixStream; imageTypes: MimeTypesImages;
-    userAgent, referrer, contentType: Str; history: sink History): Window =
+    imageTypes: MimeTypesImages; userAgent, referrer, contentType: Str;
+    history: sink History): Window =
   let console = newConsole(chaStderr)
   ctx.jsNew WindowObj(
     console: console,
@@ -1245,7 +1240,6 @@ proc newWindow*(ctx: JSContext; scripting: ScriptingMode;
     imageTypes: imageTypes,
     userAgent: userAgent,
     referrer: referrer,
-    urandom: urandom,
     importMapsAllowed: true,
     timeOrigin: getTime(scripting),
     history: history

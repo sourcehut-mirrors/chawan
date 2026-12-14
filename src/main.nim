@@ -445,17 +445,13 @@ proc logExceptionPager(ctx: JSContext) =
 
 proc main2(ctx: JSContext; loaderSockVec: array[2, cint]; pagerPid: int;
     forkserver: ForkServer): int =
-  let urandom = newPosixStream("/dev/urandom", O_RDONLY, 0)
-  if urandom == nil:
-    die("failed to open /dev/urandom")
-  urandom.setCloseOnExec()
   var ppc = ParamParseContext(ctx: ctx, i: 1, eval: trace(JS_UNINITIALIZED))
   if ppc.parse().isErr:
     die2(ctx.getExceptionMsg())
   let loaderControl = newPosixStream(loaderSockVec[0])
   loaderControl.setCloseOnExec()
   let loader = newFileLoader(pagerPid, loaderControl)
-  let client = newClient(ctx, loader, urandom)
+  let client = newClient(ctx, loader)
   if client == nil or client.addJSModules(ctx).isErr:
     die2(initStrM("failed to initialize JS: ", ctx.getExceptionMsg()))
   var warnings = newSeq[Str]()

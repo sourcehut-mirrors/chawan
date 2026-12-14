@@ -14,6 +14,7 @@ import server/blob
 import server/headers
 import server/url
 import utils/assert
+import utils/chaos
 import utils/cowstr
 import utils/opt
 import utils/twtstr
@@ -301,20 +302,13 @@ proc write*(stream: PosixStream; formData: FormData): Opt[void] =
     ?stream.writeEntry(entry, formData.boundary)
   stream.writeLoop(initStrM("--", formData.boundary, "--\r\n").toOpenArray())
 
-proc generateBoundary(urandom: PosixStream): Str =
+proc newFormData0*(ctx: JSContext): FormData =
   var s {.noinit.}: array[33, uint8]
-  if urandom.readLoop(s).isErr:
-    return str("")
+  fillWithRandomBytes(s)
   # 33 * 4 / 3 = 44 + prefix string is 22 bytes = 66 bytes
   var buf = initGrowbuf("----WebKitFormBoundary")
   buf.addBtoa(s)
-  buf.toStr()
-
-proc newFormData0*(urandom: PosixStream): FormData =
-  var boundary = urandom.generateBoundary()
-  if boundary.len == 0:
-    return FormData(nil)
-  return jsNew FormDataObj(boundary: move(boundary))
+  ctx.jsNew FormDataObj(boundary: buf.toStr())
 
 proc add*(list: var seq[FormDataEntry], entry: tuple[name, value: Str]) =
   list.add(FormDataEntry(

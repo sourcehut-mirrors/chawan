@@ -1709,8 +1709,8 @@ proc runBuffer(bc: BufferContext) =
 
 proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
     attrs: WindowAttributes; ishtml: bool; charsetStack: sink seq[Charset];
-    loaderStream, pstream, istream, urandom: sink PosixStream;
-    pid, cacheId: int; contentType: sink Str; linkHintChars: sink seq[uint32];
+    loaderStream, pstream, istream: sink PosixStream; pid, cacheId: int;
+    contentType: sink Str; linkHintChars: sink seq[uint32];
     schemes: sink seq[Str]; history: sink History) {.noreturn.} =
   let confidence = if config.charsetOverride == csUnknown:
     ccTentative
@@ -1754,7 +1754,6 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
       addr bc.attrs,
       loader,
       url,
-      urandom,
       bc.config.imageTypes,
       bc.config.userAgent,
       bc.config.referrer,

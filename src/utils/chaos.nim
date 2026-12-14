@@ -27,6 +27,16 @@ proc c_unsetenv(name: cstring): cint {.header: "<stdlib.h>",
   importc: "unsetenv".}
 {.pop.} # header: "<stdlib.h>"
 
+#TODO glibc already has arc4random, could try detecting it
+# (or wait for musl to add it...)
+const HasArc4random = not defined(linux) or defined(android)
+when HasArc4random:
+  proc arc4random_buf(p: pointer; n: csize_t) {.
+    importc, header: "<stdlib.h>".}
+else:
+  proc getrandom(buf: pointer; size: csize_t; flags: cint): int {.
+    importc, header: "<sys/random.h>".}
+
 let SIG_DFL* {.importc, header: "<signal.h>".}: SighandlerT
 let SIG_IGN* {.importc, header: "<signal.h>".}: SighandlerT
 
@@ -278,5 +288,16 @@ proc expandPath*(path: Str): Str =
       res &= path.toOpenArray(usr.len, path.high)
       return res.toStr()
   return path
+
+proc fillWithRandomBytes*(arr: var openArray[uint8]) =
+  if arr.len > 0:
+    when HasArc4random:
+      arc4random_buf(addr arr[0], csize_t(arr.len))
+    else:
+      var i = 0
+      while i < arr.len:
+        let res = getrandom(addr arr[i], csize_t(arr.len - i), 0)
+        chaAssert res > 0
+        i += res
 
 {.pop.} # raises: []

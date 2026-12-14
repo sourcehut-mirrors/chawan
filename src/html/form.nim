@@ -863,7 +863,7 @@ proc submitFormInit*(form: HTMLFormElement; window: Window;
     of fetUrlencoded:
       RequestBody(t: rbtString, s: serializeFormURLEncoded(entryList, charset))
     of fetMultipart:
-      let formData = newFormData0(window.urandom)
+      let formData = form.realm.newFormData0()
       if formData == nil:
         return Request(nil)
       formData.entries = move(entryList)
@@ -891,8 +891,7 @@ proc submitFormInit*(form: HTMLFormElement; window: Window;
 
 proc newFormDataImpl(ctx: JSContext; argv: varargs[JSValueConst]):
     Opt[FormData] {.exportc: "cha_$1".} =
-  let urandom = ctx.getGlobal().urandom
-  let this = newFormData0(urandom)
+  let this = ctx.newFormData0()
   if this != nil and argv.len > 0:
     var form: HTMLFormElement
     var submitter: HTMLElement

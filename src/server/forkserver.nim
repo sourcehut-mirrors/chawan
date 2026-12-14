@@ -180,7 +180,6 @@ proc forkBuffer(ctx: var ForkServerContext; r: var PacketReader;
     ctx = ForkServerContext() # pacify leak checkers
     setBufferProcessTitle(url)
     let pid = int(getpid())
-    let urandom = newPosixStream("/dev/urandom", O_RDONLY, 0)
     let pstream = newPosixStream(fd)
     var cacheId: int
     var loaderStream: PosixStream
@@ -199,8 +198,8 @@ proc forkBuffer(ctx: var ForkServerContext; r: var PacketReader;
     # buffer is cloned)
     enterBufferSandbox()
     launchBuffer(rt, config, url, attrs, ishtml, charsetStack, loaderStream,
-      pstream, istream, urandom, pid, cacheId, contentType, linkHintChars,
-      schemes, history)
+      pstream, istream, pid, cacheId, contentType, linkHintChars, schemes,
+      history)
   discard close(fd)
   return pid
 

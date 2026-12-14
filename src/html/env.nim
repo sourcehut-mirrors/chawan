@@ -283,8 +283,7 @@ proc addScripting*(window: Window; ctx: JSContext; url: URL): Opt[void] =
     JS_SetGlobalExotic(ctx, addr globalExotic)
   ok()
 
-proc newClient*(ctx: JSContext; loader: FileLoader; urandom: PosixStream):
-    Window =
+proc newClient*(ctx: JSContext; loader: FileLoader): Window =
   # global object in the pager
   if ctx.addWindow().isErr or ctx.addURLModule().isErr:
     return Window(nil)
@@ -293,8 +292,8 @@ proc newClient*(ctx: JSContext; loader: FileLoader; urandom: PosixStream):
     JS_ThrowOutOfMemory(ctx)
     return Window(nil)
   let window = newWindow(ctx, smApp, images = false, styling = false,
-    autofocus = false, hmFalse, unsafeAddr dummyAttrs, loader, url, urandom,
-    @[], str(""), str(""), str(""), nil)
+    autofocus = false, hmFalse, unsafeAddr dummyAttrs, loader, url, @[],
+    str(""), str(""), str(""), nil)
   if window == nil:
     JS_ThrowOutOfMemory(ctx)
     return Window(nil)
