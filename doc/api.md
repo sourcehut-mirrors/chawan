@@ -518,8 +518,9 @@ Following properties (functions/getters) are defined by `Buffer`:
   Returns an array of objects with `x` representing the x position, `y` the
   y position of a link.
 
-`toggleImages()`
-: Toggle display of images in this buffer.
+`async toggleImages(force?)`
+: Toggle display of images in this buffer.  If `force` is passed, it sets
+  images to true/false regardless of the current state.
 
 `saveLink()`
 : Save URL pointed to by the cursor.

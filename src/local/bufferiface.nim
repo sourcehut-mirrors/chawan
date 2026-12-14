@@ -542,9 +542,6 @@ jsClassPublicDef(BufferInit):
   proc images(init: BufferInit): bool {.jsfget.} =
     init.config.images
 
-  proc setImages(init: BufferInit; images: bool) {.jsfset: "images".} =
-    init.config.images = images
-
   proc title*(init: BufferInit): Str {.jsfget.} =
     if init[].title != "":
       return init[].title
@@ -1535,7 +1532,9 @@ jsClassPublicDef(BufferInterface):
     ctx.withPacketWriter iface, bcSetStyleSet, w:
       w.swrite(styling)
       w.swrite(title)
-    return addEmptyPromise(ctx, iface)
+      w.swrite(iface.cursorx)
+      w.swrite(iface.cursory)
+    return addPromise[PagePos](ctx, iface)
 
   proc showHints(ctx: JSContext; iface: BufferInterface; sx, sy, ex, ey: int):
       JSValue {.jsfunc.} =
@@ -1553,10 +1552,13 @@ jsClassPublicDef(BufferInterface):
       w.swrite(y)
     return addPromise[ClickResult](ctx, iface)
 
-  proc toggleImages(ctx: JSContext; iface: BufferInterface): JSValue {.jsfunc.} =
+  proc toggleImages(ctx: JSContext; iface: BufferInterface): JSValue
+      {.jsfunc.} =
+    iface.init.config.images = not iface.init.images
     ctx.withPacketWriter iface, bcToggleImages, w:
-      discard
-    return addPromise[bool](ctx, iface)
+      w.swrite(iface.cursorx)
+      w.swrite(iface.cursory)
+    return addPromise[PagePos](ctx, iface)
 
   proc sendCursorPosition(iface: BufferInterface) {.jsfunc.} =
     iface.withPacketWriter bcUpdateHover, w:

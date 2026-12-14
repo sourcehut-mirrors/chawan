@@ -580,8 +580,10 @@ Returns an array of objects with \f[CR]x\f[R] representing the x
 position, \f[CR]y\f[R] the y position of a link.
 .RE
 .TP
-\f[CR]toggleImages()\f[R]
+\f[CR]async toggleImages(force?)\f[R]
 Toggle display of images in this buffer.
+If \f[CR]force\f[R] is passed, it sets images to true/false regardless
+of the current state.
 .TP
 \f[CR]saveLink()\f[R]
 Save URL pointed to by the cursor.

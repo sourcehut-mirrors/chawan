@@ -3142,11 +3142,16 @@ const ReTextStart = /\S/gu;
         pager.gotoURL("cache:" + this.cacheId, {save: true, url: this.url});
     }
 
-    /* public */ async toggleImages() {
+    /* public */ async toggleImages(force = undefined) {
         const iface = this.iface;
         if (iface == null)
             return;
-        this.init.images = await iface.toggleImages();
+        const current = this.init.images;
+        force ??= !current;
+        if (current != force) {
+            const [x, y] = await iface.toggleImages();
+            this.setCursorXY(x, y)
+        }
     }
 
     /* public */ async click(n = 1) {
@@ -3212,15 +3217,20 @@ const ReTextStart = /\S/gu;
         const iface = this.iface;
         if (iface == null)
             return;
-        return iface.setStyleSet(set != null, set ?? "");
+        const [x, y] = await iface.setStyleSet(set != null, set ?? "");
+        this.setCursorXY(x, y)
     }
 
     /* public */ async toggleStyling(force = undefined) {
         const iface = this.iface;
         if (iface == null)
             return;
-        const styling = force ?? !this.init.styling;
-        return iface.setStyleSet(styling, "");
+        const current = this.init.styling;
+        force ??= !current;
+        if (current != force) {
+            const [x, y] = await iface.setStyleSet(force, "");
+            this.setCursorXY(x, y)
+        }
     }
 
     /* public */ async saveScreen() {
