@@ -10,6 +10,23 @@ Also, try to keep the style of existing code.
 In particular, style of vendored libraries should not be changed unless
 upstream is dead.
 
+### General
+
+* Prefer short (but descriptive) names.  Don't copy verbose naming from
+  the standard.
+
+* Comment what is not obvious, don't comment what is obvious.  Whether
+  something is obvious or not is left to your judgment.
+
+* Do not paste standard prose into the code.  Besides issues of copyright
+  and churn when the spec is updated, this encourages blind copy-pasting
+  without considering if the spec makes sense at all.  (It is OK to *link*
+  to the spec, but that's also prone to link rot so use sparingly.)
+
+  On the other hand, sometimes the spec is needed to explain some
+  non-obvious piece of code.  In that case, make it clear that you're
+  quoting the spec and abridge the prose if it makes sense.
+
 ### Nim style
 
 * Types and constants use PascalCase.  Otherwise, all identifiers are
@@ -26,21 +43,14 @@ upstream is dead.
   (Occasionally a proc will get larger than two screens, and that's ok,
   but try to avoid it.)
 
-* Params: semicolons, not commas, e.g.
+* Use semicolons to separate parameters with different types; commas are
+  reserved for separating names belonging to the same type.  E.g.,
 
   ```nim
   proc foo(p1: int; p2, p3: Str; p4 = true) # Good
+
   proc bar(p1: int, p2, p3: Str, p4 = true) # Bad
   ```
-
-* Prefer short (but descriptive) names.  Don't copy verbose naming from
-  the standard.
-
-* Comment what is not obvious, don't comment what is obvious.  Whether
-  something is obvious or not is left to your judgment.
-
-  Don't paste standard prose into the code unless you're making a point.
-  If you do, abridge the prose.
 
 ### C style
 
@@ -109,7 +119,8 @@ to construct a `Str`, like so:
 var buf = initGrowbuf()
 for it in foo:
   buf &= it
-buf.toStr() # creates a `Str`
+let res = buf.toStr() # creates a `Str`
+# ...
 ```
 
 Often times it's also possible to build a `Str`/`Growbuf` in-place
