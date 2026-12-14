@@ -47,42 +47,42 @@ proc attrCase(sel: Selector; element: Element): CaseSensitivity =
   of rfI: return csI
 
 proc matchesAttr(element: Element; sel: Selector): bool =
-  if sel.rel.t == rtExists:
-    # skip the Str dup
-    return element.attrb(sel.atom)
-  let val = element.attr(sel.atom)
-  if val == nil:
+  let u = element.findAttr(sel.atom)
+  if u == uint32.high:
     return false
+  if sel.rel.t == rtExists:
+    return true # skip Str dup
+  let val = element.getAttr(u)
   return case sel.rel.t
-  of rtExists: false # dead code
+  of rtExists: true
   of rtEquals:
     case sel.attrCase(element)
-    of csI: val.asStr.equalsIgnoreCase(sel.value)
-    of csS: val.asStr == sel.value
+    of csI: val.equalsIgnoreCase(sel.value)
+    of csS: val == sel.value
   of rtToken:
     case sel.attrCase(element)
-    of csI: val.asStr.containsTokenIgnoreCase(sel.value.toOpenArray())
-    of csS: val.asStr.containsToken(sel.value.toOpenArray())
+    of csI: val.containsTokenIgnoreCase(sel.value.toOpenArray())
+    of csS: val.containsToken(sel.value.toOpenArray())
   of rtBeginDash:
     case sel.attrCase(element)
     of csI:
-      val.asStr.startsWithIgnoreCase(sel.value) and
-        (val.asStr.len <= sel.value.len or val.asStr[sel.value.len] == '-')
+      val.startsWithIgnoreCase(sel.value) and
+        (val.len <= sel.value.len or val[sel.value.len] == '-')
     of csS:
-      val.asStr.startsWith(sel.value) and
-        (val.asStr.len <= sel.value.len or val.asStr[sel.value.len] == '-')
+      val.startsWith(sel.value) and
+        (val.len <= sel.value.len or val[sel.value.len] == '-')
   of rtStartsWith:
     case sel.attrCase(element)
-    of csI: val.asStr.startsWithIgnoreCase(sel.value)
-    of csS: val.asStr.startsWith(sel.value)
+    of csI: val.startsWithIgnoreCase(sel.value)
+    of csS: val.startsWith(sel.value)
   of rtEndsWith:
     case sel.attrCase(element)
-    of csI: val.asStr.endsWithIgnoreCase(sel.value)
-    of csS: val.asStr.endsWith(sel.value)
+    of csI: val.endsWithIgnoreCase(sel.value)
+    of csS: val.endsWith(sel.value)
   of rtContains:
     case sel.attrCase(element)
-    of csI: sel.value.toLowerAscii() in val.asStr.toLowerAscii()
-    of csS: sel.value in val.asStr
+    of csI: sel.value.toLowerAscii() in val.toLowerAscii()
+    of csS: sel.value in val
 
 proc matches(element, scope: Element; slist: SelectorList;
     depends: var DependencyInfo; ohasDeps: var bool): bool =

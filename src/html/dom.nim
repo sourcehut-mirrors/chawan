@@ -5109,7 +5109,7 @@ proc normalizeAttrQName(element: Element; qualifiedName: CAtom):
     return qualifiedName.toLowerAscii()
   return qualifiedName
 
-proc findAttr(element: Element; localName: CAtom): uint32 =
+proc findAttr*(element: Element; localName: CAtom): uint32 =
   # Return the HTML attribute's index or uint32.high.
   var u = element.attrs.lowerBound(localName)
   while u < element.attrs.len:
@@ -5171,20 +5171,6 @@ proc addAccessor(element: Element; accessor: ElementAccessor;
 
 proc getCachedAttributes(element: Element): NamedNodeMap =
   element.getAccessor(satAttributes) as NamedNodeMap
-
-proc attrb*(element: Element; name: CAtom): bool =
-  #TODO we should be using findAttr(name) here, but since we
-  # have no CSS namespace support yet, that would make inline MathML & co.
-  # unaccessible from CSS.  So until that's implemented this will have
-  # to do.
-  element.findAttrQName(name) != uint32.high
-
-proc attr*(element: Element; name: CAtom): StrNil =
-  #TODO see above
-  let u = element.findAttrQName(name)
-  if u != uint32.high:
-    return element.attrs[u].value.toStrNil()
-  str(nil)
 
 proc attrl*(element: Element; s: StaticAtom): Opt[int32] =
   return parseInt32(element.attr(s).toOpenArray())
