@@ -1789,6 +1789,8 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
       # note: we do not mark connection handle environments, so depending
       # on the Window finalizer to do this for us would be unsound
       loader.unset(it)
+    if bc.window.history != nil:
+      bc.window.history.clear()
   deinitCAtomFactory()
   rt.free()
   quit(0)

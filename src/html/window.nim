@@ -979,8 +979,6 @@ jsClassDef(Window):
     ctx.addEventGetSetObj(ctxOpaque.global, classDef.id, WindowEvents)
 
   proc finalize(rt: JSRuntime; window: Window) {.jsfin.} =
-    if window.history != nil:
-      window.history.clear()
     window.settings.moduleMap.clear(rt)
     let ctx = window.realm
     let opaque = ctx.getOpaque()
