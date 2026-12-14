@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<style>
+@media (10000px > width > 0px) {
+  #a { color: green }
+}
+@media (0 < width) {
+  #b { color: green }
+}
+@media (width > 0) {
+  #c { color: green }
+}
+@media (0 <= width <= 10000px) {
+  #d { color: green }
+}
+@media (1000px > width <= 10000px) {
+  #d { color: red }
+}
+@media (0 <= width <= 10000px) {
+  #e { color: green }
+}
+@media (0<=width<=10000px) {
+  #f { color: green }
+}
+</style>
+<div id=a>green</div>
+<div id=b>green</div>
+<div id=c>green</div>
+<div id=d>green</div>
+<div id=e>green</div>
+<div id=f>green</div>

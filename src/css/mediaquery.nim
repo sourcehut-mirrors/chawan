@@ -1,5 +1,7 @@
 {.push raises: [].}
 
+import std/math
+
 import config/conftypes
 import css/cssparser
 import css/cssvalues
@@ -72,7 +74,7 @@ type
       right: MediaQuery
 
   MediaQueryComparison = enum
-    mqcEq, mqcGt, mqcLt, mqcGe, mqcLe
+    mqcLt, mqcLe, mqcEq, mqcGe, mqcGt
 
 # Forward declarations
 proc parseMediaCondition(parser: var MediaQueryParser; non = false;
@@ -218,54 +220,85 @@ proc parseComparison(parser: var MediaQueryParser): Opt[MediaQueryComparison] =
   of cttEquals: return ok(mqcEq)
   else: return err()
 
-proc parseIntRange(parser: var MediaQueryParser; ismin, ismax: bool):
-    Opt[Slice[int32]] =
+proc parseIntRange(parser: var MediaQueryParser; ismin, ismax: bool;
+    prelude: seq[CSSToken]; cmp1: MediaQueryComparison): Opt[Slice[int32]] =
   if ismin:
     let a = ?parser.consumeInt()
     return ok(a .. int32.high)
   if ismax:
     let b = ?parser.consumeInt()
     return ok(0i32 .. b)
-  let comparison = ?parser.parseComparison()
-  ?parser.skipBlanksCheckHas()
-  let n = ?parser.consumeInt()
-  case comparison
-  of mqcEq: #TODO should be >= 0 (for color at least)
-    return ok(n .. n)
-  of mqcGt, mqcGe:
-    return ok(n .. int32.high)
-  of mqcLt, mqcLe:
-    return ok(0i32 .. n)
+  var val1 = -1'i32
+  var val2 = -1'i32
+  if prelude.len > 0:
+    var ctx = initCSSParser(prelude)
+    val1 = ?ctx.consumeInt()
+  var cmp2 = cmp1
+  if parser.skipBlanksCheckHas().isOk and parser.peekTokenType() != cttRparen:
+    cmp2 = ?parser.parseComparison()
+    if prelude.len > 0 and (cmp2 == mqcEq or (cmp1 > mqcEq) == (cmp2 < mqcEq)):
+      return err() # two equals signs or mismatching relational signs
+    val2 = ?parser.consumeInt()
+  case cmp2
+  of mqcEq: val2 = val1
+  of mqcGt, mqcGe: swap(val1, val2)
+  of mqcLt, mqcLe: discard
+  if val1 < 0:
+    val1 = 0
+  if val2 < 0:
+    val2 = int32.high
+  if cmp1 in {mqcGt, mqcLt} and val1 < int32.high:
+    inc val1
+  if cmp2 in {mqcGt, mqcLt} and val2 > int32.low:
+    dec val2
+  ok(val1 .. val2)
 
-proc parseLength(parser: var MediaQueryParser): Opt[float32] =
-  let len = ?parser.ctx.parseLength(parser.attrs[], hasAuto = false,
+proc parseLength0(ctx: var CSSParser; attrs: WindowAttributes): Opt[float32] =
+  let len = ?ctx.parseLength(attrs, hasAuto = false,
     allowNegative = true)
   if len.auto or len.perc != 0:
     return err()
   return ok(len.npx)
 
-proc parseLengthRange(parser: var MediaQueryParser; ismin, ismax: bool):
-    Opt[LengthRange] =
+proc parseLength(parser: var MediaQueryParser): Opt[float32] =
+  parser.ctx.parseLength0(parser.attrs[])
+
+proc parseLengthRange(parser: var MediaQueryParser; ismin, ismax: bool;
+    prelude: seq[CSSToken]; cmp1: MediaQueryComparison): Opt[LengthRange] =
   if ismin:
     let a = ?parser.parseLength()
     return ok(LengthRange(s: a .. float32(Inf), aeq: true, beq: false))
   if ismax:
     let b = ?parser.parseLength()
     return ok(LengthRange(s: 0f32 .. b, aeq: false, beq: true))
-  let comparison = ?parser.parseComparison()
-  ?parser.skipBlanksCheckHas()
-  let len = ?parser.parseLength()
-  case comparison
-  of mqcEq:
-    return ok(LengthRange(s: len .. len, aeq: true, beq: true))
-  of mqcGt, mqcGe:
-    let b = float32(Inf)
-    return ok(LengthRange(s: len .. b, aeq: comparison == mqcGe, beq: false))
-  of mqcLt, mqcLe:
-    return ok(LengthRange(s: 0f32 .. len, aeq: false, beq: comparison == mqcLe))
+  var val1 = float32(NaN)
+  var val2 = float32(NaN)
+  if prelude.len > 0:
+    var ctx = initCSSParser(prelude)
+    val1 = ?ctx.parseLength0(parser.attrs[])
+  var cmp2 = cmp1
+  if parser.skipBlanksCheckHas().isOk and parser.peekTokenType() != cttRparen:
+    cmp2 = ?parser.parseComparison()
+    if prelude.len > 0 and (cmp2 == mqcEq or (cmp1 > mqcEq) == (cmp2 < mqcEq)):
+      return err() # two equals signs or mismatching relational signs
+    val2 = ?parser.parseLength()
+  case cmp1
+  of mqcEq: val2 = val1
+  of mqcGt, mqcGe: swap(val1, val2)
+  of mqcLt, mqcLe: discard
+  if isNaN(val1):
+    val1 = 0'f32
+  if isNaN(val2):
+    val2 = float32(Inf)
+  ok(LengthRange(
+    s: val1 .. val2,
+    aeq: cmp1 notin {mqcGt, mqcLt},
+    beq: cmp2 notin {mqcGt, mqcLt},
+  ))
 
 proc parseFeature0(parser: var MediaQueryParser; t: MediaFeatureType;
-    ismin, ismax: bool): Opt[MediaFeature] =
+    ismin, ismax: bool; prelude: seq[CSSToken]; cmp: MediaQueryComparison):
+    Opt[MediaFeature] =
   let feature = case t
   of mftGrid:
     let b = ?parser.parseMqInt(0, 1)
@@ -277,10 +310,10 @@ proc parseFeature0(parser: var MediaQueryParser; t: MediaFeatureType;
     let b = ?parser.parseBool("light", "dark")
     MediaFeature(t: t, b: b)
   of mftColor, mftColorIndex, mftMonochrome:
-    let range = ?parser.parseIntRange(ismin, ismax)
+    let range = ?parser.parseIntRange(ismin, ismax, prelude, cmp)
     MediaFeature(t: t, range: range)
   of mftWidth, mftHeight:
-    let range = ?parser.parseLengthRange(ismin, ismax)
+    let range = ?parser.parseLengthRange(ismin, ismax, prelude, cmp)
     MediaFeature(t: t, lengthrange: range)
   of mftScripting:
     if ismin or ismax:
@@ -294,11 +327,12 @@ proc parseFeature0(parser: var MediaQueryParser; t: MediaFeatureType;
   return ok(feature)
 
 proc parseFeature(parser: var MediaQueryParser; t: MediaFeatureType;
-    ismin, ismax: bool): Opt[MediaQuery] =
+    ismin, ismax: bool; prelude: seq[CSSToken]; cmp: MediaQueryComparison):
+    Opt[MediaQuery] =
   if not parser.has():
     return err()
   let nt = parser.peekTokenType()
-  if nt == cttRparen:
+  if nt == cttRparen and prelude.len == 0:
     let res = ?getBoolFeature(t)
     parser.seek()
     return ok(res)
@@ -308,7 +342,7 @@ proc parseFeature(parser: var MediaQueryParser; t: MediaFeatureType;
     # for range parsing; e.g. we might have gotten a delim or similar
     discard parser.consume()
   ?parser.skipBlanksCheckHas()
-  let feature = ?parser.parseFeature0(t, ismin, ismax)
+  let feature = ?parser.parseFeature0(t, ismin, ismax, prelude, cmp)
   ?parser.skipBlanksCheckHas()
   if parser.consume().t != cttRparen:
     # die if there's still something left to parse
@@ -319,6 +353,13 @@ proc parseMediaInParens(parser: var MediaQueryParser): Opt[MediaQuery] =
   if parser.consume().t != cttLparen:
     return err()
   ?parser.skipBlanksCheckHas()
+  var prelude: seq[CSSToken] = @[]
+  var cmp = mqcEq
+  if parser.peekTokenType() in {cttDimension, cttNumber}:
+    prelude.add(parser.consume())
+    ?parser.skipBlanksCheckHas()
+    cmp = ?parser.parseComparison()
+    ?parser.skipBlanksCheckHas()
   let tok = ?parser.consumeIdent()
   parser.skipBlanks()
   if tok.s.equalsIgnoreCase("not"):
@@ -330,7 +371,9 @@ proc parseMediaInParens(parser: var MediaQueryParser): Opt[MediaQuery] =
   else:
     parseEnumNoCase[MediaFeatureType](tok.s)
   let t = ?tx
-  parser.parseFeature(t, ismin, ismax)
+  if prelude.len > 0 and (ismin or ismax or t notin RangeFeatures):
+    return err()
+  parser.parseFeature(t, ismin, ismax, prelude, cmp)
 
 proc parseMediaOr(parser: var MediaQueryParser; left: MediaQuery):
     Opt[MediaQuery] =
