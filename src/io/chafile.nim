@@ -36,18 +36,13 @@ proc popen*(cmd, t: cstring): ChaFile
 proc pclose*(file: ChaFile): cint
 proc fseek(file: ChaFile; offset: clong; whence: cint): cint
 proc setbuf*(stream: ChaFile; buf: cstring)
+proc fileno*(file: ChaFile): cint
 {.pop.} # importc, header: "<stdio.h>"
 
 proc rename*(oldname, newname: Str): Opt[void] =
   if rename(oldname.toCString(), newname.toCString()) != 0:
     return err()
   ok()
-
-proc fopen(name: string; mode: cstring): Opt[ChaFile] =
-  let file = fopen(cstring(name), mode)
-  if file == nil:
-    return err()
-  ok(file)
 
 proc fopen(name: Str; mode: cstring): Opt[ChaFile] =
   let file = fopen(name.toCString(), mode)
@@ -233,8 +228,10 @@ proc afopen*(name: Str; mode: cstring): Opt[AChaFile] =
   let p = ?fopen(name, mode)
   ok(AChaFile(p))
 
-proc afopen*(name: string; mode: cstring): Opt[AChaFile] =
-  let p = ?fopen(name, mode)
+proc afopen*(name, mode: cstring): Opt[AChaFile] =
+  let p = fopen(name, mode)
+  if p == nil:
+    return err()
   ok(AChaFile(p))
 
 proc afdopen*(ps: PosixStream; mode: cstring): Opt[AChaFile] =
@@ -248,6 +245,7 @@ proc writeLine*(file: AChaFile; s: openArray[char]): Opt[void] {.borrow.}
 proc writeM*(file: AChaFile; ss: varargs[Str]): Opt[void] {.borrow.}
 proc flush*(file: AChaFile): Opt[void] {.borrow.}
 proc seek*(file: AChaFile; offset: clong): Opt[void] {.borrow.}
+proc fileno*(file: AChaFile): cint {.borrow.}
 
 proc readLine*(file: AChaFile; s: var Str): Opt[bool] =
   ChaFile(file).readLine(s)

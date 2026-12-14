@@ -138,15 +138,13 @@ proc clear*(hist: History) =
 # If the history file's mtime is less than otime, it won't be parsed.
 # (This is used when writing the file, to merge in new data from other
 # instances written after we first parsed the file.)
-proc parse*(hist: History; ps: PosixStream; otime = int64.low;
+proc parse*(hist: History; file: AChaFile; otime = int64.low;
     merge = false): Opt[void] =
   var stats: Stat
-  if fstat(ps.fd, stats) == -1:
-    ps.sclose()
+  if fstat(fileno(file), stats) == -1:
     return err()
   let mtime = int64(stats.st_mtime)
   if otime < mtime:
-    let file = ?ps.afdopen("r")
     var line = initGrowbuf()
     while ?file.readLine(line):
       hist.addRaw(move(line).toStr(), merge)
@@ -180,9 +178,8 @@ proc write*(hist: History; ps: PosixStream; sync, reverse: bool): Opt[void] =
   ok()
 
 proc write*(hist: History; file: Str): Opt[void] =
-  let ps = newPosixStream(file.toCString())
-  if ps != nil:
-    ?hist.parse(ps, hist.mtime, merge = true)
+  if file := chafile.afopen(file, "r"):
+    ?hist.parse(file, hist.mtime, merge = true)
     # delay shrink until merge is finished so that deduplication can work
     # correctly.  (otherwise, we'd get into a loop of shifting out the
     # last entry and then pushing it to the top with a full history)

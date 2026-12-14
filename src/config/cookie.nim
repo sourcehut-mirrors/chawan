@@ -406,15 +406,13 @@ proc parse0(map: CookieJarMap; file: AChaFile; warnings: var seq[Str]): Opt[void
 # If the cookie file's mtime is less than otime, it won't be parsed.
 # (This is used when writing the file, to merge in new data
 # from other instances written after we first parsed the file.)
-proc parse*(map: CookieJarMap; ps: PosixStream; warnings: var seq[Str];
+proc parse*(map: CookieJarMap; file: AChaFile; warnings: var seq[Str];
     otime = int64.high): Opt[void] =
   var stats: Stat
-  if fstat(ps.fd, stats) == -1:
-    ps.sclose()
+  if fstat(fileno(file), stats) == -1:
     return err()
   let mtime = int64(stats.st_mtime)
   if mtime < otime:
-    let file = ?ps.afdopen("r")
     ?map.parse0(file, warnings)
     map.mtime = mtime
   ok()
@@ -460,10 +458,9 @@ proc write0(map: CookieJarMap; file: AChaFile; ps: PosixStream;
   return chafile.rename(tmp, path)
 
 proc write*(map: CookieJarMap; path: Str): Opt[void] =
-  let ps = newPosixStream(path)
-  if ps != nil:
+  if file := chafile.afopen(path, "r"):
     var dummy: seq[Str]
-    ?map.parse(ps, dummy, map.mtime)
+    ?map.parse(file, dummy, map.mtime)
   elif map.jarsHead == nil:
     return ok()
   let tmp = initStrM(path, '~')
