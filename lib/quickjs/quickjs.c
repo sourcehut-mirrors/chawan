@@ -315,11 +315,6 @@ typedef struct {
 
 /* end JS Malloc */
 
-typedef struct JSContextEntry {
-    JSContext *ctx;
-    int free_next;
-} JSContextEntry;
-
 struct JSRuntime {
     JSMallocContext malloc_ctx;
     const char *rt_info;
@@ -336,10 +331,9 @@ struct JSRuntime {
     JSClass *class_array;
 
     int context_array_size; /* size of context_array */
-    int context_count; /* last used context */
-    int context_free_head; /* first unused context id (or -1) */
-    JSContextEntry *context_array;
-    uint16_t *context_free_list; /* same size as context_array */
+    uint16_t context_count; /* last used context_idx */
+    uint16_t context_free_head; /* first unused context_idx + 1 */
+    JSContext **context_array;
     /* list of JSGCObjectHeader.link. List of allocated GC objects (used
        by the garbage collector) */
     struct list_head gc_obj_list;
@@ -527,10 +521,10 @@ struct JSContext {
     JSGCObjectHeader header; /* must come first */
     JSRuntime *rt;
 
+    uint16_t context_idx; /* index in context_array */
+
     uint16_t binary_object_count;
     int binary_object_size;
-
-    int context_idx; /* index in context_array */
     
     JSShape *array_shape;   /* initial shape for Array objects */
     JSShape *arguments_shape;  /* shape for arguments objects */
@@ -2211,7 +2205,6 @@ JSRuntime *JS_NewRuntime2(const JSMallocFunctions *mf, void *opaque)
     rt->malloc_gc_threshold = 256 * 1024;
     rt->get_timezone_offset = js_get_timezone_offset_def;
 
-    rt->context_free_head = -1;
     init_list_head(&rt->gc_obj_list);
     init_list_head(&rt->gc_zero_ref_count_list);
     rt->gc_phase = JS_GC_PHASE_NONE;
@@ -2719,6 +2712,21 @@ void JS_FreeRuntime(JSRuntime *rt)
     }
 }
 
+static inline uint16_t js_ctx_is_free(JSContext *ctx)
+{
+    return ((uintptr_t)ctx) & 1;
+}
+
+static inline uint16_t js_ctx_get_free(JSContext *ctx)
+{
+    return ((uintptr_t)ctx) >> 1;
+}
+
+static inline JSContext *js_ctx_set_free(uint16_t v)
+{
+    return (JSContext *)(((uintptr_t)v << 1) | 1);
+}
+
 JSContext *JS_NewContextRaw(JSRuntime *rt)
 {
     JSContext *ctx;
@@ -2728,44 +2736,35 @@ JSContext *JS_NewContextRaw(JSRuntime *rt)
     if (!ctx)
         return NULL;
     js_rc(ctx)->ref_count = 1;
-    add_gc_object(rt, &ctx->header, JS_GC_OBJ_TYPE_JS_CONTEXT);
 
     ctx->class_proto = js_malloc_rt(rt, sizeof(ctx->class_proto[0]) *
                                     rt->class_count);
-    if (!ctx->class_proto) {
-        js_free_rt(rt, ctx);
-        return NULL;
-    }
+    if (!ctx->class_proto)
+        goto fail;
 
-    if (rt->context_free_head >= 0) {
-        idx = rt->context_free_head;
-        rt->context_free_head = rt->context_array[idx].free_next;
+    if (rt->context_free_head > 0) {
+        idx = rt->context_free_head - 1;
+        rt->context_free_head = js_ctx_get_free(rt->context_array[idx]);
     } else {
-        if (rt->context_count + 1 >= 65535) {
-            /* cannot add without overflowing realm_idx in JSForeignObject */
-            js_free_rt(rt, ctx);
-            return NULL;
-        }
+        if (rt->context_count + 1 >= 65535)
+            goto fail;
         if (rt->context_count + 1 > rt->context_array_size) {
-            JSContextEntry *new_array;
+            JSContext **new_array;
             int new_size;
 
             new_size = max_int(rt->context_count + 1,
-                               rt->context_array_size * 2 / 3);
+                               rt->context_array_size * 4 / 3);
             new_array = js_realloc_rt(rt, rt->context_array,
                                       new_size * sizeof(*new_array));
-            if (!new_array) {
-                js_free_rt(rt, ctx);
-                return NULL;
-            }
+            if (!new_array)
+                goto fail;
             rt->context_array = new_array;
             rt->context_array_size = new_size;
         }
         idx = rt->context_count;
         rt->context_count++;
     }
-    rt->context_array[idx].ctx = ctx;
-    rt->context_array[idx].free_next = -1;
+    rt->context_array[idx] = ctx;
     ctx->context_idx = idx;
 
     ctx->rt = rt;
@@ -2776,12 +2775,17 @@ JSContext *JS_NewContextRaw(JSRuntime *rt)
     ctx->regexp_ctor = JS_NULL;
     ctx->promise_ctor = JS_NULL;
     init_list_head(&ctx->loaded_modules);
+    add_gc_object(rt, &ctx->header, JS_GC_OBJ_TYPE_JS_CONTEXT);
 
     if (JS_AddIntrinsicBasicObjects(ctx)) {
         JS_FreeContext(ctx);
         return NULL;
     }
     return ctx;
+fail:
+    js_free_rt(rt, ctx->class_proto);
+    js_free_rt(rt, ctx);
+    return NULL;
 }
 
 JSContext *JS_NewContext(JSRuntime *rt)
@@ -3013,11 +3017,11 @@ void JS_FreeContext(JSContext *ctx)
     js_free_shape_null(ctx->rt, ctx->regexp_shape);
     js_free_shape_null(ctx->rt, ctx->regexp_result_shape);
 
-    rt->context_array[ctx->context_idx].ctx = NULL;
-    rt->context_array[ctx->context_idx].free_next = rt->context_free_head;
-    rt->context_free_head = ctx->context_idx;
-    for (; rt->context_free_head == rt->context_count; rt->context_count--)
-        rt->context_free_head = rt->context_array[rt->context_free_head].free_next;
+    i = ctx->context_idx;
+    rt->context_array[i] = js_ctx_set_free(rt->context_free_head);
+    for (; i == rt->context_count - 1; rt->context_count--)
+        i = js_ctx_get_free(rt->context_array[i]) - 1;
+    rt->context_free_head = i + 1;
 
     remove_gc_object(&ctx->header);
     js_free_rt(ctx->rt, ctx);
@@ -4106,8 +4110,8 @@ static int JS_NewClass1(JSRuntime *rt, JSClassID class_id,
         for (j = 0; j < rt->context_count; j++) {
             JSContext *ctx;
             JSValue *new_tab;
-            ctx = rt->context_array[j].ctx;
-            if (!ctx)
+            ctx = rt->context_array[j];
+            if (js_ctx_is_free(ctx))
                 continue;
             new_tab = js_realloc_rt(rt, ctx->class_proto,
                                     sizeof(ctx->class_proto[0]) * new_size);
@@ -6886,7 +6890,7 @@ static JSContext *js_get_foreign_realm(JSRuntime *rt, JSForeignObject *obj)
         return NULL;
     idx = obj->realm_idx - 1;
     assert(idx < rt->context_count);
-    return rt->context_array[idx].ctx;
+    return rt->context_array[idx];
 }
 
 static void free_foreign_object_memory(JSRuntime *rt, JSForeignObject *obj,
@@ -7722,8 +7726,8 @@ void JS_ComputeMemoryUsage(JSRuntime *rt, JSMemoryUsage *s)
 
     for (j = 0; j < rt->context_count; j++) {
         JSShape *sh;
-        JSContext *ctx = rt->context_array[j].ctx;
-        if (!ctx)
+        JSContext *ctx = rt->context_array[j];
+        if (js_ctx_is_free(ctx))
             continue;
         sh = ctx->array_shape;
         s->memory_used_count += 2; /* ctx + ctx->class_proto */
@@ -10071,8 +10075,8 @@ static JSProperty *add_property(JSContext *ctx,
             
             /* modifying Object.prototype : reset the corresponding is_std_array_prototype */
             for (i = 0; i < rt->context_count; i++) {
-                JSContext *ctx1 = rt->context_array[i].ctx;
-                if (!ctx1)
+                JSContext *ctx1 = rt->context_array[i];
+                if (js_ctx_is_free(ctx1))
                     continue;
                 if (JS_IsObject(ctx1->class_proto[JS_CLASS_OBJECT]) && 
                     JS_VALUE_GET_OBJ(ctx1->class_proto[JS_CLASS_OBJECT]) == p) {

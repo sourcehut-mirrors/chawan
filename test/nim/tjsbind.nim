@@ -514,6 +514,24 @@ proc testCursor() =
   ctx.free()
   rt.free()
 
+proc testContextOOM() {.used.} =
+  # takes up lots of memory so you have to run it manually...
+  let rt = JS_NewRuntime()
+  JS_SetGCThreshold(rt, csize_t.high)
+  var ctxs: seq[JSContext]
+  for i in 0 ..< 65534:
+    let ctx = JS_NewContext(rt)
+    chaAssert ctx != nil
+    ctxs.add(ctx)
+  chaAssert JS_NewContext(rt) == nil
+  JS_FreeContext(ctxs[0])
+  JS_RunGC(rt)
+  ctxs[0] = JS_NewContext(rt)
+  chaAssert ctxs[0] != nil
+  for ctx in ctxs:
+    JS_FreeContext(ctx)
+  JS_FreeRuntime(rt)
+
 proc main() =
   testHelloWorld()
   testErrorHandling()
@@ -535,5 +553,6 @@ proc main() =
   testTuple()
   testSink()
   testCursor()
+  # testContextOOM()
 
 main()
