@@ -64,6 +64,7 @@ type
     prevHover: Element
     next: PagerHandle
     hoverText: array[HoverType, Str]
+    toggleImagesState: tuple[element: Element; pos: PagePos]
 
   BufferContext {.final.} = ref object of RootObj
     firstBufferRead: bool
@@ -723,6 +724,28 @@ proc finishLoad(bc: BufferContext; data: InputData) =
   bc.outputId = -1
   data.stream.sclose()
 
+proc saveCursorPos(bc: BufferContext; x, y: int):
+    tuple[element: Element; pos: PagePos] =
+  let element = bc.getCursorElement(x, y)
+  let box = if element != nil: CSSBox(element.box) else: nil
+  let offset = if box != nil: box.render.offset else: offset(0'lu, 0'lu)
+  let ppc = bc.attrs.ppc.toLUnit()
+  let ppl = bc.attrs.ppl.toLUnit()
+  let dx = x - (offset.x div ppc).toInt()
+  let dy = y - (offset.y div ppl).toInt()
+  return (element, (dx, dy))
+
+proc restoreCursorPos(bc: BufferContext; element: Element; pos: PagePos):
+    PagePos =
+  if element != nil and element.box != nil:
+    let offset = CSSBox(element.box).render.offset
+    let ppc = bc.attrs.ppc.toLUnit()
+    let ppl = bc.attrs.ppl.toLUnit()
+    let x = (offset.x div ppc).toInt() + pos.x
+    let y = (offset.y div ppl).toInt() + pos.y
+    return (x, y)
+  return pos
+
 proc headlessMustWait(bc: BufferContext): bool =
   let rt = JS_GetRuntime(bc.window.realm)
   return bc.config.scripting != smFalse and
@@ -777,7 +800,9 @@ proc imageLoaded(bc: RootRef) {.exportc: "cha_$1".} =
       bc.resolveLoad(handle, bc.window.loadedImageNum,
         bc.window.remoteImageNum)
     if handle.hasTask(bcToggleImages):
-      handle.resolveTask(bcToggleImages, bc.config.images)
+      let state = move(handle.toggleImagesState)
+      let pos = bc.restoreCursorPos(state.element, state.pos)
+      handle.resolveTask(bcToggleImages, pos)
   if bc.window.loadedImageNum == bc.window.remoteImageNum:
     if bc.state == bsLoadingImages:
       bc.imagesLoaded()
@@ -868,28 +893,6 @@ proc onload(bc: BufferContext; data: InputData) =
         if handle.hasTask(bcGetTitle):
           handle.resolveTask(bcGetTitle, bc.document.title)
         bc.resolveLoad(handle, bc.bytesRead, 0) #TODO content-length
-
-proc saveCursorPos(bc: BufferContext; x, y: int):
-    tuple[element: Element; pos: PagePos] =
-  let element = bc.getCursorElement(x, y)
-  let box = if element != nil: CSSBox(element.box) else: nil
-  let offset = if box != nil: box.render.offset else: offset(0'lu, 0'lu)
-  let ppc = bc.attrs.ppc.toLUnit()
-  let ppl = bc.attrs.ppl.toLUnit()
-  let dx = x - (offset.x div ppc).toInt()
-  let dy = y - (offset.y div ppl).toInt()
-  return (element, (dx, dy))
-
-proc restoreCursorPos(bc: BufferContext; element: Element; pos: PagePos):
-    PagePos =
-  if element != nil and element.box != nil:
-    let offset = CSSBox(element.box).render.offset
-    let ppc = bc.attrs.ppc.toLUnit()
-    let ppl = bc.attrs.ppl.toLUnit()
-    let x = (offset.x div ppc).toInt() + pos.x
-    let y = (offset.y div ppl).toInt() + pos.y
-    return (x, y)
-  return pos
 
 proc getStyleSets(bc: BufferContext; handle: PagerHandle): seq[Str] {.proxy.} =
   if bc.document != nil:
@@ -1539,9 +1542,10 @@ proc toggleImages(bc: BufferContext; handle: PagerHandle; x, y: int): PagePos
     # if images were enabled, we reshape after imageLoaded (unless there
     # are no images at all)
     bc.maybeReshape()
-  else:
-    bc.savetask = true
-  return bc.restoreCursorPos(element, pos)
+    return bc.restoreCursorPos(element, pos)
+  bc.savetask = true
+  handle.toggleImagesState = (element, pos)
+  return (0, 0)
 
 proc findLeaf(box: CSSBox; element: Element): CSSBox =
   for it in box.children:
