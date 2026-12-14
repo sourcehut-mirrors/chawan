@@ -1316,6 +1316,7 @@ proc loadImageFromCache(window: Window; image: HTMLImageElement; surl: Str):
     return false
   if cachedURL.expiry > getUnixSeconds():
     image.bitmap = cachedURL.bmp
+    image.asElement.invalidate()
     return true
   if cachedURL.loading:
     cachedURL.shared.add(image.toWeak())
