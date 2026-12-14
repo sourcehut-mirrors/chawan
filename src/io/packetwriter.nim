@@ -27,8 +27,8 @@ type
     raises: [].}
 
   PacketBuffer* = object
-    ws: seq[PacketWriter]
-    wi: int # index into ws
+    writers: seq[PacketWriter]
+    writerIdx: int # index into writers
 
 proc swrite*(w: var PacketWriter; n: SomeNumber)
 proc swrite*[T](w: var PacketWriter; s: set[T])
@@ -118,19 +118,19 @@ proc flush2(w: var PacketWriter; stream: PosixStream): FlushResult =
   frDone
 
 proc flush*(b: var PacketBuffer; stream: PosixStream): FlushResult =
-  while b.wi < b.ws.len:
-    let r = b.ws[b.wi].flush2(stream)
+  while b.writerIdx < b.writers.len:
+    let r = b.writers[b.writerIdx].flush2(stream)
     if r != frDone:
       return r
-    inc b.wi
-  b.wi = 0
-  b.ws.setLen(0)
+    inc b.writerIdx
+  b.writerIdx = 0
+  b.writers.setLen(0)
   frDone
 
 proc flush*(b: var PacketBuffer; w: var PacketWriter; stream: PosixStream):
     FlushResult =
   w.writeSize()
-  b.ws.add(move(w))
+  b.writers.add(move(w))
   b.flush(stream)
 
 template withPacketWriter*(stream: PosixStream; w, body, fallback: untyped) =
