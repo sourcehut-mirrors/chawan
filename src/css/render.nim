@@ -7,6 +7,7 @@ import css/color
 import css/cssvalues
 import css/lunit
 import html/dom
+import js/jsref
 import utils/assert
 import utils/cowstr
 import utils/strwidth
@@ -18,7 +19,7 @@ type
   FormatCell* = object
     format*: Format
     pos*: int
-    node*: Element
+    node*: JSWeakRef[ElementObj]
 
   # Following properties should hold for `formats':
   # * Position should be >= 0, <= str.width().
@@ -61,7 +62,7 @@ proc insertFormat(line: var FlexibleLine; i: int; cell: FormatCell) =
   line.formats.insert(cell, i)
 
 proc insertFormat(line: var FlexibleLine; pos, i: int; format: Format;
-    node: Element) =
+    node: JSWeakRef[ElementObj]) =
   line.insertFormat(i, FormatCell(format: format, node: node, pos: pos))
 
 proc toFormat(computed: CSSValues): Format =
@@ -102,10 +103,10 @@ proc findFirstX(line: var FlexibleLine; x: int; outi: var int): int =
   return cx
 
 proc setTextFormat(line: var FlexibleLine; x, cx, targetX, nx: int;
-    hadStr: bool; format: Format; node: Element) =
+    hadStr: bool; format: Format; node: JSWeakRef[ElementObj]) =
   var fi = line.findFormatN(cx) - 1 # Skip unchanged formats before new string
   var lformat = initFormat()
-  var lnode: Element
+  var lnode: JSWeakRef[ElementObj]
   if fi >= 0:
     # Start by saving the old formatting before padding for later use.
     # This is important because the following code will gladly overwrite
@@ -135,7 +136,7 @@ proc setTextFormat(line: var FlexibleLine; x, cx, targetX, nx: int;
         # First format < cx => split it up
         chaAssert pos < cx
         inc fi # insert after first format
-        line.insertFormat(cx, fi, initFormat(), Element(nil))
+        line.insertFormat(cx, fi, initFormat(), weakNil(Element))
   # Now for the text's formats:
   var format = format
   if fi < 0:
@@ -237,8 +238,8 @@ proc setTextStr(line: var FlexibleLine; s: openArray[char]; x, targetX: int;
   chaMemset(line.str.toOpenArray(targeti, targeti + widthError - 1), ' ')
 
 proc setText(grid: var FlexibleGrid; state: var RenderState;
-    s: openArray[char]; offset: Offset; format: Format; node: Element;
-    clipBox: ClipBox) =
+    s: openArray[char]; offset: Offset; format: Format;
+    node: JSWeakRef[ElementObj]; clipBox: ClipBox) =
   if offset.y notin clipBox.start.y ..< clipBox.send.y:
     return
   if offset.x > clipBox.send.x:
@@ -287,8 +288,8 @@ proc clip(clipBox: ClipBox; state: RenderState; start, send: Offset):
   )
 
 proc paintBackground(grid: var FlexibleGrid; state: var RenderState;
-    color: CellColor; start, send: Offset; node: Element; alpha: uint8;
-    clipBox: ClipBox) =
+    color: CellColor; start, send: Offset; node: JSWeakRef[ElementObj];
+    alpha: uint8; clipBox: ClipBox) =
   let (start, send) = clipBox.clip(state, start, send)
   let startx = (start.x div state.cellSize.w).toInt()
   let starty = (start.y div state.cellSize.h).toInt()
@@ -324,7 +325,7 @@ proc paintBackground(grid: var FlexibleGrid; state: var RenderState;
     var sfi = line.findFormatN(startx) - 1
     if sfi == -1:
       # No format <= startx
-      line.insertFormat(startx, 0, initFormat(), Element(nil))
+      line.insertFormat(startx, 0, initFormat(), weakNil(Element))
       inc sfi
     elif line.formats[sfi].pos == startx:
       # Last format equals startx => next comes after, nothing to be done
@@ -333,14 +334,14 @@ proc paintBackground(grid: var FlexibleGrid; state: var RenderState;
       # Last format lower than startx => separate format from startx
       if cx < startx and sfi == line.formats.high:
         inc sfi
-        line.insertFormat(cx, sfi, initFormat(), Element(nil))
+        line.insertFormat(cx, sfi, initFormat(), weakNil(Element))
       var copy = line.formats[sfi]
       inc sfi
       copy.pos = startx
       line.insertFormat(sfi, copy)
     # Paint format backgrounds between startx and endx
     var lformat = initFormat()
-    var lnode: Element
+    var lnode: JSWeakRef[ElementObj]
     var ifi = 0
     for fi, it in line.formats.toOpenArray(sfi, line.formats.high).mpairs:
       if it.pos >= endx:
@@ -366,7 +367,7 @@ proc paintInlineBox(grid: var FlexibleGrid; state: var RenderState;
   for area in box.state.areas:
     let offset = offset + area.offset
     grid.paintBackground(state, bgcolor, offset, offset + area.size,
-      box.element, alpha, box.render.clipBox)
+      box.elementRef, alpha, box.render.clipBox)
 
 proc renderImage(grid: var FlexibleGrid; state: var RenderState;
     box: BlockBox; offset: Offset) =
@@ -383,7 +384,7 @@ proc renderImage(grid: var FlexibleGrid; state: var RenderState;
   if offset.x < clipBox.send.x and offset.y < clipBox.send.y and
       p2.x >= clipBox.start.x and p2.y >= clipBox.start.y:
     # add Element to background (but don't actually color it)
-    grid.paintBackground(state, defaultColor, offset, p2, box.element, 0,
+    grid.paintBackground(state, defaultColor, offset, p2, box.elementRef, 0,
       box.render.clipBox)
     let x = (offset.x div state.cellSize.w).toInt
     let y = (offset.y div state.cellSize.h).toInt
@@ -429,7 +430,7 @@ proc renderInline(grid: var FlexibleGrid; state: var RenderState;
     let format = ibox.computed.toFormat()
     for run in ibox.runs:
       let offset = offset + run.offset
-      grid.setText(state, run.s.toOpenArray(), offset, format, ibox.element,
+      grid.setText(state, run.s.toOpenArray(), offset, format, ibox.elementRef,
         clipBox)
   else: # InlineNewLineBox does not have children, so we handle it here
     # only check position here to avoid skipping leaves that use our
@@ -512,7 +513,7 @@ proc paintBorder(grid: var FlexibleGrid; state: var RenderState;
       else:
         buf &= top.borderChar(bdcCornerTopRight)
     let format = initFormat(defaultColor, colorTop.cellColor(), {})
-    grid.setText(state, buf.toOpenArray(), offset, format, box.element,
+    grid.setText(state, buf.toOpenArray(), offset, format, box.elementRef,
       box.render.clipBox)
     buf.setLen(0)
   if hasLeft or hasRight:
@@ -527,12 +528,12 @@ proc paintBorder(grid: var FlexibleGrid; state: var RenderState;
       let sy = y.toLUnit() * state.cellSize.h
       if hasLeft:
         soff.y = sy
-        grid.setText(state, buf.toOpenArray(), soff, formatLeft, Element(nil),
-          box.render.clipBox)
+        grid.setText(state, buf.toOpenArray(), soff, formatLeft,
+          weakNil(Element), box.render.clipBox)
       if hasRight:
         eoff.y = sy
         grid.setText(state, rbuf.toOpenArray(), eoff, formatRight,
-          Element(nil), box.render.clipBox)
+          weakNil(Element), box.render.clipBox)
     buf.setLen(0)
   if bottom notin BorderStyleNoneHidden and not colorBottom.rgbTransparent:
     let proprietary = bottom in BorderStyleInput
@@ -563,7 +564,7 @@ proc paintBorder(grid: var FlexibleGrid; state: var RenderState;
       if bottom != BorderStyleHash:
         flags.incl(ffUnderline)
     let format = initFormat(defaultColor, colorBottom.cellColor(), flags)
-    grid.setText(state, buf.toOpenArray(), offset, format, box.element,
+    grid.setText(state, buf.toOpenArray(), offset, format, box.elementRef,
       box.render.clipBox)
 
 proc renderBlock(grid: var FlexibleGrid; state: var RenderState;
@@ -591,7 +592,7 @@ proc renderBlock(grid: var FlexibleGrid; state: var RenderState;
         # note: this eats the alpha
         state.bgcolor = bgcolor
       else:
-        grid.paintBackground(state, bgcolor, offset, endOffset, box.element,
+        grid.paintBackground(state, bgcolor, offset, endOffset, box.elementRef,
           bgcolor0.a, box.render.clipBox)
     grid.paintBorder(state, offset, endOffset, box)
     if box.computed{"background-image"} != nil:
@@ -603,7 +604,7 @@ proc renderBlock(grid: var FlexibleGrid; state: var RenderState;
         # text is larger than image; center it to minimize error
         offset.x -= w div 2'lu
         offset.x += box.state.size.w div 2'lu
-      grid.setText(state, s, offset, box.computed.toFormat(), box.element,
+      grid.setText(state, s, offset, box.computed.toFormat(), box.elementRef,
         box.render.clipBox)
   if opacity != 0: #TODO this isn't right...
     if box.render.clipBox.start < box.render.clipBox.send:

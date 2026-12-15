@@ -263,7 +263,7 @@ proc getCursorElement(bc: BufferContext; cursorx, cursory: int): Element =
     return Element(nil)
   let i = bc.lines[cursory].findFormatN(cursorx) - 1
   if i >= 0:
-    return bc.lines[cursory].formats[i].node
+    return bc.lines[cursory].formats[i].node[]
   return Element(nil)
 
 proc getCursorClickable(bc: BufferContext; cursorx, cursory: int): Element =
@@ -299,7 +299,7 @@ proc findPrevLink(bc: BufferContext; handle: PagerHandle;
     # line (for cursorLinkNavUp).
     i = bc.lines[cursory].formats.len
   elif i >= 0:
-    link = bc.lines[cursory].formats[i].node.getClickable()
+    link = bc.lines[cursory].formats[i].node[].getClickable()
   dec i
   var ly = 0 # last y
   var lx = 0 # last x
@@ -309,7 +309,7 @@ proc findPrevLink(bc: BufferContext; handle: PagerHandle;
       i = line.formats.len - 1
     while i >= 0:
       let format = line.formats[i]
-      let fl = format.node.getClickable()
+      let fl = format.node[].getClickable()
       if fl != nil and fl != link:
         # go to beginning of link
         ly = y
@@ -317,7 +317,7 @@ proc findPrevLink(bc: BufferContext; handle: PagerHandle;
         # on the current line
         while i >= 0:
           let format = line.formats[i]
-          let nl = format.node.getClickable()
+          let nl = format.node[].getClickable()
           if nl == fl:
             lx = format.pos
           dec i
@@ -329,7 +329,7 @@ proc findPrevLink(bc: BufferContext; handle: PagerHandle;
           let olx = lx
           while i >= 0:
             let format = line.formats[i]
-            let nl = format.node.getClickable()
+            let nl = format.node[].getClickable()
             if nl == fl:
               ly = iy
               lx = format.pos
@@ -356,12 +356,12 @@ proc findNextLink(bc: BufferContext; handle: PagerHandle;
   var i = bc.lines[cursory].findFormatN(cursorx) - 1
   var link: Element
   if i >= 0:
-    link = bc.lines[cursory].formats[i].node.getClickable()
+    link = bc.lines[cursory].formats[i].node[].getClickable()
   inc i
   for j, line in bc.lines.toOpenArray(cursory, bc.lines.high).mypairs:
     while i < line.formats.len:
       let format = line.formats[i]
-      let fl = format.node.getClickable()
+      let fl = format.node[].getClickable()
       if fl != nil and fl != link:
         inc found
         if found == n:
@@ -398,7 +398,7 @@ proc findRevNthLink(bc: BufferContext; handle: PagerHandle; i: int):
   var link: Element
   for y in countdown(bc.lines.high, 0):
     for format in bc.lines[y].formats.ritems:
-      let fl = format.node.getClickable()
+      let fl = format.node[].getClickable()
       if fl != nil and fl != link:
         inc k
         if k == i:
