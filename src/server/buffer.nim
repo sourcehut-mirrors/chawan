@@ -61,6 +61,7 @@ type
     tasks: array[BufferCommand, int]
     reportedLoad: LoadResult
     onReshapeImmediately: bool
+    stopped: bool
     prevHover: Element
     next: PagerHandle
     hoverText: array[HoverType, Str]
@@ -681,6 +682,8 @@ proc addPagerHandle(bc: BufferContext; stream: sink PosixStream) =
 
 # returns true if there are still other handles, false otherwise
 proc removePagerHandle(bc: BufferContext; handle: PagerHandle): bool =
+  if handle.stopped:
+    return false # do not close handles
   bc.loader.unregister(handle)
   handle.stream.sclose()
   if bc.handlesHead == handle:
@@ -1580,6 +1583,11 @@ proc showHints(bc: BufferContext; handle: PagerHandle; sx, sy, ex, ey: int):
   bc.maybeReshape()
   move(hints)
 
+proc stopCmd(bc: BufferContext; handle: PagerHandle; r: var PacketReader;
+    packetid: int): CommandResult =
+  handle.stopped = true
+  cmdrEOF
+
 proc submitForm(bc: BufferContext; handle: PagerHandle; cursorx, cursory: int):
     ClickResult {.proxy.} =
   var element = bc.getCursorElement(cursorx, cursory)
@@ -1631,6 +1639,7 @@ const ProxyMap = [
   bcSelect: selectCmd,
   bcSetStyleSet: setStyleSetCmd,
   bcShowHints: showHintsCmd,
+  bcStop: stopCmd,
   bcSubmitForm: submitFormCmd,
   bcToggleImages: toggleImagesCmd,
   bcUpdateHover: updateHoverCmd,

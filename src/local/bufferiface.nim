@@ -65,6 +65,7 @@ type
     bcSelect = "select"
     bcSetStyleSet = "setStyleSet"
     bcShowHints = "showHints"
+    bcStop = "stop"
     bcSubmitForm = "submitForm"
     bcToggleImages = "toggleImages"
     bcUpdateHover = "updateHover"
@@ -919,6 +920,10 @@ proc flush(iface: BufferInterface; w: var PacketWriter): bool =
     iface.loader.pollData.register(iface.stream.fd, POLLIN or POLLOUT)
   of frDone: discard
   true
+
+proc stop*(iface: BufferInterface) =
+  var w = iface.initPacketWriter(bcStop)
+  discard iface.flush(w)
 
 proc flush(ctx: JSContext; iface: BufferInterface; w: var PacketWriter): bool =
   if not iface.flush(w):
