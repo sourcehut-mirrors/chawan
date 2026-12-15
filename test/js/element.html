@@ -47,6 +47,7 @@ function testAttribute() {
 	assertEquals(x.attributes.unset, undefined);
 	assertEquals(x.attributes.length, 6);
 	assertEquals(x.attributes.item(0xFFFFFFFF), null);
+	assertEquals(x.attributes.getNamedItem("unsetunsetunset"), null);
 	assertEquals(x.getAttributeNS("ns", "test"), "d")
 	x.setAttribute("nonstest", "e");
 	assertEquals(x.attributes.getNamedItemNS("ns", "test").value, "d");

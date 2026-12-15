@@ -695,6 +695,8 @@ proc setAttr(element: Element; ctx: JSContext; name: CAtom;
   value: sink DOMString)
 proc setAttr*(element: Element; ctx: JSContext; name: StaticAtom;
   value: sink DOMString)
+proc setAttrNS(element: Element; ctx: JSContext; namespace: CAtomNullable;
+  qualifiedName: CAtom; value: sink DOMString): Opt[void]
 proc attr*(element: Element; name: StaticAtom): Str
 proc attrb*(element: Element; name: StaticAtom): bool
 proc delAttr(element: Element; ctx: JSContext; u: uint32)
@@ -4989,6 +4991,9 @@ jsClassDef(Attr):
       return Element(nil)
     return attr.internalOwnerElement
 
+  proc specified(attr: Attr): bool {.jsfget.} =
+    true
+
 # NamedNodeMap
 proc findAttr(map: NamedNodeMap; dataIdx: uint32): int =
   for i, attr in map.attrlist.mypairs:
@@ -5013,19 +5018,49 @@ jsClassDef(NamedNodeMap):
     for attr in map.attrlist:
       rt.markObj(attr, markFunc)
 
-  proc getNamedItem(map: NamedNodeMap; qualifiedName: CAtom): Attr {.
-      jsnfunc.} =
+  proc getNamedItem(map: NamedNodeMap; qualifiedName: CAtom): Attr {.jsfunc.} =
     let u = map.element.findAttrQName(qualifiedName)
     if u != uint32.high:
       return map.getAttr(u)
     return Attr(nil)
 
   proc getNamedItemNS(map: NamedNodeMap; namespace: CAtomNullable;
-      localName: CAtom): Attr {.jsnfunc.} =
+      localName: CAtom): Attr {.jsfunc.} =
     let u = map.element.findAttrNS(CAtom(namespace), localName)
     if u != uint32.high:
       return map.getAttr(u)
     return Attr(nil)
+
+  proc setNamedItem(ctx: JSContext; map: NamedNodeMap; attr: Attr): JSValue
+      {.jsfunc, jsfunc: "setNamedItemNS".} =
+    if not (attr.internalOwnerElement of AttrDummyElement):
+      return JS_ThrowDOMException(ctx, "InUseAttributeError",
+        "attribute already in use")
+    let localName = attr.localName
+    let u = map.element.findAttrNS(attr.namespaceURI, localName)
+    let oldAttr = if u != uint32.high: map.getAttr(u) else: Attr(nil)
+    if oldAttr != attr:
+      ?map.element.setAttrNS(ctx, CAtomNullable(attr.namespaceURI), attr.name,
+        attr.value.asDOMString)
+    ctx.toJS(oldAttr)
+
+  proc removeNamedItem(ctx: JSContext; map: NamedNodeMap;
+      qualifiedName: CAtom): JSValue {.jsfunc.} =
+    let attr = map.getNamedItem(qualifiedName)
+    if attr == nil:
+      return JS_ThrowDOMException(ctx, "NotFoundError",
+        "attribute not found in element")
+    map.element.delAttr(ctx, attr.dataIdx)
+    return ctx.toJS(attr)
+
+  proc removeNamedItemNS(ctx: JSContext; map: NamedNodeMap;
+      namespace: CAtomNullable; localName: CAtom): JSValue {.jsfunc.} =
+    let attr = map.getNamedItemNS(namespace, localName)
+    if attr == nil:
+      return JS_ThrowDOMException(ctx, "NotFoundError",
+        "attribute not found in element")
+    map.element.delAttr(ctx, attr.dataIdx)
+    return ctx.toJS(attr)
 
   proc length(map: NamedNodeMap): uint32 {.jsfget.} =
     return map.element.attrs.len
@@ -6283,19 +6318,10 @@ jsClassPublicDef(Element):
 
   proc setAttributeNode(ctx: JSContext; element: Element; attr: Attr): JSValue
       {.jsfunc, jsfunc: "setAttributeNodeNS".} =
-    if not (attr.internalOwnerElement of AttrDummyElement):
-      return JS_ThrowDOMException(ctx, "InUseAttributeError",
-        "attribute already in use")
     let attributes = element.attributes
     if attributes == nil:
       return JS_ThrowOutOfMemory(ctx)
-    let localName = attr.localName
-    let u = element.findAttrNS(attr.namespaceURI, localName)
-    let oldAttr = if u != uint32.high: attributes.getAttr(u) else: Attr(nil)
-    if oldAttr != attr:
-      ?element.setAttrNS(ctx, CAtomNullable(attr.namespaceURI), attr.name,
-        attr.value.asDOMString)
-    ctx.toJS(oldAttr)
+    ctx.setNamedItem(attributes, attr)
 
   proc removeAttributeNode(ctx: JSContext; element: Element; attr: Attr):
       JSValue {.jsfunc.} =
