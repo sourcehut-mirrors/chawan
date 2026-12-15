@@ -76,7 +76,7 @@ jsClassNameDef(JSTextDecoder, "TextDecoder"):
 
 # TextEncoder
 proc deallocCString(rt: JSRuntime; opaque, p: pointer) {.cdecl.} =
-  if opaque != nil:
+  if p != nil:
     JS_FreeCStringRT(rt, cast[cstringConst](p))
 
 jsClassRaw(TextEncoderDef, "TextEncoder"):
