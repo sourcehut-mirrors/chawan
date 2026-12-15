@@ -438,17 +438,17 @@ jsClassDef(HTMLFormControlsCollection):
       name: CAtom): JSValue {.jsfunc.} =
     let nodes = this.realm.jsNew RadioNodeListObj(
       root: this.root,
-      invalid: true,
+      invalid: false, # populated manually
       atoms: newDOMTokenArray(name),
       name: cnRadioNodeList
     )
     if nodes != nil:
-      nodes.asCollectionLike.attach()
-      let len = nodes.asCollection.getLength()
-      if len == 0:
+      nodes.asCollection.populateCollectionForm()
+      if nodes.snapshot.len == 0:
         return JS_NULL
-      if len == 1:
+      if nodes.snapshot.len == 1:
         return ctx.toJS(nodes.snapshot[0])
+      nodes.asCollectionLike.attach()
     return ctx.toJSNew(nodes)
 
   proc names(ctx: JSContext; this: HTMLFormControlsCollection):
