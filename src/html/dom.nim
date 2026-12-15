@@ -267,7 +267,7 @@ type
 
   DOMTokenListObj = object of ElementAccessorObj
     toks: DOMTokenArray
-    element: Element
+    element: JSWeakRef[ElementObj]
 
   DOMStringMapObj = object of ElementAccessorObj
     target: HTMLElement
@@ -472,7 +472,7 @@ type
     readonly: bool
     updating: bool
     decls*: seq[CSSDeclaration]
-    element: Element
+    element: JSWeakRef[ElementObj]
 
   CSSStyleDeclaration* = JSRef[CSSStyleDeclarationObj]
 
@@ -2799,12 +2799,10 @@ proc getHTMLParamCollection(root: ParentNode; name: CollectionName;
     return collection as HTMLCollection
   let this = newHTMLCollection(root.asNode, name)
   if this != nil:
-    var atoms = @params
     if name == cnGetElementsByClassName:
-      for class in params[0].toStr().split(AsciiWhitespace):
-        if class.len > 0:
-          atoms.add(class.toAtom())
-    this.atoms = newDOMTokenArray(atoms)
+      this.atoms = newDOMTokenArray(params[0].toStr(), addSelf = true)
+    else:
+      this.atoms = newDOMTokenArray(params)
   this
 
 proc getElementsByTagNameImpl(root: ParentNode; tagName: CAtom):
@@ -4649,8 +4647,13 @@ jsClassRawForward(TreeWalkerDef, "TreeWalker"):
 
 # DOMTokenList
 proc update(this: DOMTokenList; ctx: JSContext; value: sink Str) =
-  if value != "" or this.element.findAttr(this.name) != uint32.high:
-    this.element.setAttr(ctx, this.name, value.asDOMString)
+  let element = this.element[]
+  if element != nil:
+    if value != "" or element.findAttr(this.name) != uint32.high:
+      element.setAttr(ctx, this.name, value.asDOMString)
+  else:
+    # element deallocated, but we still have to keep the DOMTokenList updated
+    this.toks = newDOMTokenArray(value)
 
 proc validateDOMTokens(ctx: JSContext; toks: varargs[CAtom]): Opt[void] =
   for tok in toks:
@@ -5396,16 +5399,7 @@ proc reflectScriptAttr(element: Element; name: StaticAtom; value: Str):
 
 proc reflectTokens*(element: Element; arr: var DOMTokenArray; name: StaticAtom;
     value: Str) =
-  if value == "":
-    arr = DOMTokenArray(nil)
-  else:
-    var toks = newSeqOfCap[CAtom](16)
-    for x in value.split(AsciiWhitespace):
-      if x != "":
-        let a = x.toAtom()
-        if a notin toks:
-          toks.add(a)
-    arr = newDOMTokenArray(toks)
+  arr = newDOMTokenArray(value)
   let list = element.getAccessor(name) as DOMTokenList
   if list != nil:
     list.toks = arr
@@ -5957,7 +5951,7 @@ proc getDOMTokenList*(element: Element; arr: DOMTokenArray; name: StaticAtom):
   var list = element.getAccessor(name) as DOMTokenList
   if list == nil:
     list = element.realm.jsNew DOMTokenListObj(
-      element: element,
+      element: element.toWeak(),
       toks: arr
     )
     if list == nil:
@@ -6688,7 +6682,7 @@ proc newCSSStyleDeclaration(ctx: JSContext; element: Element; value: Str;
   # Note: element may be nil
   ctx.jsNew CSSStyleDeclarationObj(
     decls: value.parseDeclarations(),
-    element: element,
+    element: if element != nil: element.toWeak() else: weakNil(Element),
     computed: computed,
     readonly: readonly
   )
@@ -6734,7 +6728,9 @@ proc parseDeclValue(decl: var CSSDeclaration; value: CSSOMString): Opt[void] =
 
 proc updateStyleAttr(this: CSSStyleDeclaration; ctx: JSContext) =
   this.updating = true
-  this.element.setAttr(ctx, satStyle, this.cssText.asDOMString)
+  let element = this.element[]
+  if element != nil:
+    element.setAttr(ctx, satStyle, this.cssText.asDOMString)
 
 jsClassDef(CSSStyleDeclaration):
   proc cssText(this: CSSStyleDeclaration): Str {.jsfget.} =
@@ -6742,10 +6738,14 @@ jsClassDef(CSSStyleDeclaration):
       return str("")
     this.decls.toStr()
 
-  proc setCSSText(ctx: JSContext; this: CSSStyleDeclaration;
-      s: sink CSSOMString): Opt[void] {.jsfset: "cssText".} =
+  proc setCSSText(ctx: JSContext; this: CSSStyleDeclaration; s: CSSOMString):
+      Opt[void] {.jsfset: "cssText".} =
     ?ctx.checkReadOnly(this)
-    this.element.setAttr(ctx, satStyle, s.asDOMString)
+    this.decls = s.parseDeclarations()
+    let element = this.element[]
+    if element != nil:
+      this.updating = true
+      element.setAttr(ctx, satStyle, s.asDOMString)
     ok()
 
   proc length(this: CSSStyleDeclaration): uint32 =

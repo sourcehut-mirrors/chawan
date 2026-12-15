@@ -208,6 +208,9 @@ template toWeak*[T](r: JSRef[T]): JSWeakRef[T] =
     p: cast[ptr T](JS_AddForeignWeakRef(globalRuntime, dotGet(ptr T, r)))
   )
 
+template weakNil*[T](t: typedesc[JSRef[T]]): JSWeakRef[T] =
+  JSWeakRef[T](p: nil)
+
 # `fastEq' tests for pointer identity, so that e.g. r.fastEq(nil)
 # returns false even if the weak ref itself is a zombie (unlike
 # `r[] == nil' which would return true in this case).

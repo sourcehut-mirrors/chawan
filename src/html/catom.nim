@@ -888,6 +888,30 @@ proc newDOMTokenArray*(toks: varargs[CAtom]): DOMTokenArray =
     this[uint32(i)] = tok
   this
 
+proc newDOMTokenArray*(value: Str; addSelf = false): DOMTokenArray =
+  var len = value.toOpenArray().count(AsciiWhitespace) + 1
+  if value.len == 0 or len > int32.high:
+    if addSelf:
+      return newDOMTokenArray(value.toAtom())
+    return DOMTokenArray(nil)
+  len += int32(addSelf)
+  let this = DOMTokenArray(createDOMTokenArray(int32(len)))
+  let start = uint32(addSelf)
+  var u = start
+  for x in value.split(AsciiWhitespace):
+    if x.len > 0:
+      let tok = x.toAtom()
+      block add:
+        for w in start ..< u:
+          if this[w] == tok:
+            break add
+        this[u] = tok
+        inc u
+  if addSelf:
+    this[0] = value.toAtom()
+  (ptr DOMTokenArrayBuffer)(this).len = u
+  this
+
 proc contains*(this: DOMTokenArray; a: CAtom): bool =
   for it in this:
     if it == a:
