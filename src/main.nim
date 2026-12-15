@@ -551,7 +551,6 @@ proc main() =
   JS_SetModuleLoaderFunc(rt, normalizeModuleName, loadJSModule, nil)
   JS_SetInterruptHandler(rt, interruptHandler, nil)
   let code = main2(ctx, loaderSockVec, pagerPid, forkserver)
-  deinitCAtomFactory()
   ctx.logPromises(chaStderr)
   JS_FreeContext(ctx)
   rt.free()

@@ -1808,7 +1808,6 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
       loader.unset(it)
     if bc.window.history != nil:
       bc.window.history.clear()
-  deinitCAtomFactory()
   rt.free()
   quit(0)
 
