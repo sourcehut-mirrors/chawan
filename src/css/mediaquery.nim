@@ -282,7 +282,7 @@ proc parseLengthRange(parser: var MediaQueryParser; ismin, ismax: bool;
     if prelude.len > 0 and (cmp2 == mqcEq or (cmp1 > mqcEq) == (cmp2 < mqcEq)):
       return err() # two equals signs or mismatching relational signs
     val2 = ?parser.parseLength()
-  case cmp1
+  case cmp2
   of mqcEq: val2 = val1
   of mqcGt, mqcGe: swap(val1, val2)
   of mqcLt, mqcLe: discard
