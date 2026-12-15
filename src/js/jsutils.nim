@@ -531,4 +531,18 @@ proc setImportMeta*(ctx: JSContext; funcVal: JSValueConst; isMain: bool):
   ?ctx.definePropertyCWE(metaObj, jstUrl, JS_AtomToValue(ctx, moduleNameAtom))
   ctx.definePropertyCWE(metaObj, jstMain, JS_NewBool(ctx, JS_BOOL(isMain)))
 
+proc checkNamedPropProto*(ctx: JSContext; this: JSValueConst; prop: JSAtom):
+    cint =
+  # returns 0 if there is a prop on proto chain, 1 if no prop, -1 if exception
+  var dummy: uint32
+  if JS_AtomIsArrayIndex(ctx, dummy, prop) != 0:
+    return 1 # not a named property
+  let proto = trace(JS_GetPrototype(ctx, this))
+  let res = JS_HasProperty(ctx, proto.vc, prop)
+  if res < 0:
+    return res
+  if res != 0:
+    return 0
+  return 1
+
 {.pop.} # raises

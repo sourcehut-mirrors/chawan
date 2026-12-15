@@ -4797,7 +4797,7 @@ jsClassDef(DOMStringMap):
     return u != uint32.high
 
   proc getter(ctx: JSContext; map: DOMStringMap; name: DOMString): JSValue
-      {.jsgetownprop.} =
+      {.jsgetownpropall.} =
     let name = name.toDataStr()
     let u = map.target.asElement.findAttrQName(name)
     if u != uint32.high:

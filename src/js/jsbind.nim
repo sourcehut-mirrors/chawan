@@ -101,6 +101,7 @@ type
     bfGetter = "js_get"
     bfSetter = "js_set"
     bfPropertyGetOwn = "js_prop_get_own"
+    bfPropertyGetOwnSafe = "js_prop_get_own_safe"
     bfPropertyGet = "js_prop_get"
     bfPropertySet = "js_prop_set"
     bfPropertyDel = "js_prop_del"
@@ -813,7 +814,7 @@ proc generateHasProperty(gen: var JSFuncGenerator): NimNode =
       cint(-1)
   gen.newJSProc(getJSHasPropParams())
 
-proc generateGetOwnProperty(gen: var JSFuncGenerator): NimNode =
+proc generateGetOwnProperty(gen: var JSFuncGenerator; safe: bool): NimNode =
   gen.addThisParam()
   gen.addFixParam(ident"prop")
   var handleRetv: NimNode
@@ -839,6 +840,10 @@ proc generateGetOwnProperty(gen: var JSFuncGenerator): NimNode =
     var dl {.inject.} = fjOk
     if JS_GetOpaque(this, JS_GetClassID(this)) == nil:
       return cint(0)
+    when `safe`:
+      let n = ctx.checkNamedPropProto(this, prop)
+      if n <= 0:
+        return n
     `jfcl`
     if dl != fjErr:
       let retv {.inject.} = ctx.toJS(`jfc`)
@@ -1244,7 +1249,8 @@ proc jsClassRecurse(stmts, body: NimNode; info: var RegistryInfo) =
         of "jsiter": t = bfIteratorNext
         of "jsfin": t = bfFinalizer
         of "jsmark": t = bfMark
-        of "jsgetownprop": t = bfPropertyGetOwn
+        of "jsgetownpropall": t = bfPropertyGetOwn
+        of "jsgetownprop": t = bfPropertyGetOwnSafe
         of "jspropnames": t = bfPropertyNames
         of "jssetprop": t = bfPropertySet
         of "jsdelprop": t = bfPropertyDel
@@ -1262,7 +1268,10 @@ proc jsClassRecurse(stmts, body: NimNode; info: var RegistryInfo) =
           of bfSetter: stmts.add(gen.generateSet())
           of bfIteratorNext: stmts.add(gen.generateIter())
           of bfFinalizer, bfMark: discard
-          of bfPropertyGetOwn: stmts.add(gen.generateGetOwnProperty())
+          of bfPropertyGetOwn:
+            stmts.add(gen.generateGetOwnProperty(safe = false))
+          of bfPropertyGetOwnSafe:
+            stmts.add(gen.generateGetOwnProperty(safe = true))
           of bfPropertyNames: stmts.add(gen.generateGetOwnPropertyNames())
           of bfPropertySet: stmts.add(gen.generateSetProperty())
           of bfPropertyDel: stmts.add(gen.generateDelProperty())
@@ -1320,7 +1329,7 @@ proc jsClassRecurse(stmts, body: NimNode; info: var RegistryInfo) =
           if info.markFun != nil:
             error("Class " & info.name & " has 2+ jsmark functions.")
           info.markFun = child.name
-        of bfPropertyGetOwn:
+        of bfPropertyGetOwn, bfPropertyGetOwnSafe:
           if info.propGetOwnFun != nil:
             error("Class " & info.name & " has 2+ jsgetownprop functions.")
           info.propGetOwnFun = id
@@ -1343,11 +1352,11 @@ proc jsClassRecurse(stmts, body: NimNode; info: var RegistryInfo) =
         of bfPropertyGet:
           if info.propGetFun != nil:
             error("Class " & info.name & " has 2+ jsgetprop functions.")
-          info.propSetFun = id
+          info.propGetFun = id
           info.hasExotic = true
         of bfPropertyHas:
           if info.propHasFun != nil:
-            error("Class " & info.name & " has 2+ jsgetprop functions.")
+            error("Class " & info.name & " has 2+ jshasprop functions.")
           info.propHasFun = id
           info.hasExotic = true
         pragmas.del(j)

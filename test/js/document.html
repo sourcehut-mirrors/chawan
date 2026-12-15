@@ -9,15 +9,15 @@
 <form id=myform name=asdf></div>
 <script src=asserts.js></script>
 <script>
-assertEquals(document.toString, document.getElementById("toString"));
+assertEquals(document.toString, Object.prototype.toString);
 assertThrows(() => document.remove(), TypeError);
-document.toString.remove();
 document.testtest = "hi";
 assertEquals(document.ELEMENT_NODE, 1);
 assertEquals(Document.ELEMENT_NODE, 1);
 /* Note: Gecko returns 0 here, but the spec disagrees. */
 assertEquals(document.getElementsByName("").length, 1);
-assertEquals(Object.getOwnPropertyNames(document).sort().toString(), "asdf,img2,img3,location,testtest");
+assertEquals(Object.getOwnPropertyNames(document).sort().toString(), "a,asdf,img2,img3,location,testtest,toString");
+document.getElementById("toString").remove();
 /*
  * Note: the spec says Document == HTMLDocument, but in other browsers
  * this is not true.

@@ -942,7 +942,7 @@ jsClassPublicDef(HTMLFormElement):
     return ctx.names(elements.asHTMLCollection)
 
   proc getter(ctx: JSContext; this: HTMLFormElement; atom: JSAtom): JSValue
-      {.jsgetownprop.} =
+      {.jsgetownpropall.} =
     let elements = this.elements()
     if elements == nil:
       return JS_ThrowOutOfMemory(ctx)
