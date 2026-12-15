@@ -36,7 +36,9 @@ type
     offset*: Offset
     bfcOffset*: Offset
     space*: Space
-    box*: BlockBox
+    box* {.cursor.}: BlockBox # the box is owned by the tree anyway, but a
+                              # strong ref would leak because subsequent
+                              # siblings can point to previous floats
     marginOffset*: Offset
     outerSize*: Size
     newLine*: bool # "should we put this on a new line?"
