@@ -3289,7 +3289,7 @@ proc populateCollection(this: Collection) =
     of cnFormControls, cnRadioNodeList, cnOptions, cnSelectedOptions:
       this.populateCollectionForm()
 
-proc refreshCollection(this: Collection) =
+proc refreshCollection*(this: Collection) =
   if this.invalid:
     chaAssert this.document[] != nil
     this.snapshot.setLen(0)

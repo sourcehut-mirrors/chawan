@@ -468,6 +468,28 @@ jsClassDef(HTMLFormControlsCollection):
 jsClassDef(RadioNodeList):
   jsextends NodeListDef
 
+  proc value(this: RadioNodeList): DOMString {.jsfget.} =
+    this.asCollection.refreshCollection()
+    for node in this.snapshot:
+      let input = node as HTMLInputElement
+      if input != nil and input.inputType == itRadio and input.checked:
+        let u = input.asElement.findAttr(satValue)
+        if u != uint32.high:
+          return input.asElement.getAttr(u).asDOMString
+        return domStr("on")
+    domStr("")
+
+  proc setValue(this: RadioNodeList; s: DOMString) {.jsfset.} =
+    this.asCollection.refreshCollection()
+    for node in this.snapshot:
+      let input = node as HTMLInputElement
+      if input != nil and input.inputType == itRadio:
+        let u = input.asElement.findAttr(satValue)
+        if u == uint32.high and s == "on" or
+            u != uint32.high and input.asElement.getAttr(u) == s.asStr:
+          input.setChecked(true)
+          break
+
 # HTMLOptionsCollection
 jsClassDef(HTMLOptionsCollection):
   jsextends HTMLCollectionDef
