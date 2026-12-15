@@ -274,17 +274,19 @@ proc blob*(loader: FileLoader; response: Response; opaque: BlobOpaque) =
 
 proc jsFinish0(opaque: JSBlobOpaque; val: JSValue) =
   let ctx = move(opaque.ctx)
+  let rt = JS_GetRuntime(ctx.p)
   let resolve = move(opaque.resolve)
   let reject = move(opaque.reject)
   if not JS_IsException(val.vc):
     #TODO invoke?
+    let inScript = rt.getOpaque().inScript
     let res = trace(ctx.p.call(resolve, JS_UNDEFINED.vc, val.vc))
     JS_FreeValue(ctx.p, val)
+    rt.cleanUpCallback(inScript)
     if JS_IsException(res):
       ctx.p.logException()
   else:
     discard ctx.p.enqueueRejection(reject)
-  JS_GetRuntime(ctx.p).runMicrotasks()
 
 proc jsBlobFinish(response: Response; opaque: RootRef; success: bool) =
   let opaque = JSBlobOpaque(opaque)

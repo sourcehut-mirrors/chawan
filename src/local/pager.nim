@@ -1841,9 +1841,6 @@ proc handleRead(pager: Pager; ctx: JSContext; fd: cint): JSValue =
       pager.handleReadMailcap(MailcapWriteItem(data))
     else:
       pager.loader.onRead(fd)
-      if data of ConnectData:
-        if pager.runJSJobs(ctx).isErr:
-          return JS_EXCEPTION
   else:
     chaAssert false
   return JS_UNDEFINED
