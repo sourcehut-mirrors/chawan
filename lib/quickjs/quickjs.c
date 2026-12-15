@@ -3026,7 +3026,7 @@ void JS_FreeContext(JSContext *ctx)
 
     i = ctx->context_idx;
     rt->context_array[i] = js_ctx_set_free(rt->context_free_head);
-    for (; i == rt->context_count - 1; rt->context_count--)
+    for (; rt->context_count && i == rt->context_count - 1; rt->context_count--)
         i = js_ctx_get_free(rt->context_array[i]) - 1;
     rt->context_free_head = i + 1;
 
