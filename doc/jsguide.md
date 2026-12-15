@@ -228,6 +228,10 @@ jsClassDef(TreeWalker):
     ok(node)
 ```
 
+Note: `ctx` corresponds to what ECMA-262 calls the "current realm".
+Sometimes you may need "relevant realm" instead, which you can get by
+calling `this.realm`.  See [Realms](#realms) for details.
+
 TODO: really the ctx should be the second parameter so it doesn't mess with
 UFCS.
 
@@ -609,6 +613,34 @@ In most cases, these should be scoped to the module where you need them,
 and only exported if the types are converted from/to JS in other modules
 too.
 
+### Realms
+
+In JavaScript, a "realm" corresponds to a global object and the built-in
+functions it comes with.  This means that, in principle, there could be
+more than one global object accessible to one website - for now, this is
+*not* true in Chawan, but it will be in the future once we implement
+frames.
+
+Notably, there is a 1:1 correspondence between Realms (JSContext), global
+objects (Window), and "environment settings".  Each JSContext also has
+a helper `JSContextOpaque` which saves necessary values at startup which
+QuickJS lacks an API to retrieve.  Further, the spec calls a collection of
+"realms" with access to each other an "agent"; this is represented in
+QuickJS by the `JSRuntime` type.
+
+The `ctx` parameter automatically passed to a `.jsfunc` etc. represents
+the "current realm".  Additionally, each `JSRef` holds a strong reference
+to its "relevant realm" (aka \[\[Realm\]\] slot), which is accessible by
+calling `this.realm`.  Beware that the result is not reference counted and
+is therefore only valid as long as `someObj` is valid too.
+
+Interestingly, a JS-created object (aka `JSObject`, usually in a
+`JSValue`) does *not* have a realm field unless it's a function in
+ECMA-262 (and therefore QuickJS), but WebIDL refers to it anyway.  At the
+moment we deal with this by simply using the current realm and hoping for
+the best, but this might have to be fixed eventually.  (I *think* it only
+matters in `jsutils.callUserObject` aka "call a user object operation".)
+
 ---
 
 ## Debugging
@@ -783,6 +815,76 @@ decref, so convert.
 
 This is, of course, a horrible hack, but as far as I can tell, it works
 everywhere.
+
+### JSWeakRef
+
+It is possible to hold memory-safe weak references to `JSRef`s.  The API
+works roughly like
+
+```nim
+var weak: JSWeakRef[SomeObj]
+block:
+  let obj = ctx.jsNew SomeObj()
+  if obj == nil:
+    return JS_ThrowOutOfMemory(ctx)
+  useObj(obj)
+  weak = obj.toWeak()
+  useWeak(weak[])
+# obj went out of scope, weak[] now returns nil (this is safe)
+chaAssert weak[] == nil
+```
+
+Notice that `weak[]` always dereferences to nil once the referred object
+is garbage collected.  What happens in the background is that the
+`JSForeignObject` keeps track of how many times it is weakly referenced,
+and then if its GC'ed with a `weakref_count` > 0, the allocation is
+held onto after running the finalizer.  Then, once we access it through
+`JS_DerefForeignWeakRef`, it returns NULL if the (strong) `ref_count`
+equals zero.  The memory will be collected once `weakref_count` actually
+drops to zero.
+
+On one hand, this is useful to speed up cycle collection, as these
+references need not be traced by the GC.  On the other hand, one must be
+careful when designing object graphs with `JSWeakRef` so that the GC
+collecting a weak ref early isn't observable from JS.
+
+For example, using a weak ref is acceptable for `DOMTokenList`:
+
+```nim
+type
+  DOMTokenList = JSRef[DOMTokenListObj]
+
+  DOMTokenListObj = object of ElementAccessorObj
+    toks: DOMTokenArray
+    element: JSWeakRef[ElementObj]
+```
+
+Note that `element[]` still has to be checked against `nil`, but since we
+have a sensible fallback behavior in this case (just update `toks` without
+reflecting them on `element`), this is valid.
+
+At the same time, doing the same for `NamedNodeMap` would be **wrong**:
+
+```nim
+type NamedNodeMap = object of ElementAccessorObj
+  element: JSWeakRef[ElementObj] # <- incorrect
+  attrlist: seq[Attr]
+```
+
+...because the DOM allows observing the owner element:
+
+```js
+const attrs = document.createElement("span").attributes;
+/* with a weak ref, the span would be GC'ed immediately, but that's wrong: */
+const el2 = document.createElement("div");
+el2.setAttribute("a", "b");
+attrs.setNamedItem(el2.attributes.removeNamedItem("a"));
+console.log(attrs[0].ownerElement.tagName); /* should be SPAN; can't work
+                                               with a weak ref */
+```
+
+The good news however is that even if you mess it up, the worst that can
+happen is a nil dereference.
 
 ### Runtime initialization
 
