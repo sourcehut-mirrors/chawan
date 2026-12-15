@@ -223,6 +223,7 @@ type
   CollectionLikeObj = object of JSRootObj
     hcache: Hash
     name*: CollectionName
+    invalid*: bool # only used in Collection, stored here to reduce padding
     root*: Node
     # If not nil, this is a live collection.
     document: JSWeakRef[DocumentObj]
@@ -231,7 +232,6 @@ type
 
   # hidden ancestor for NodeList & Collection (for code sharing)
   CollectionObj = object of CollectionLikeObj
-    invalid*: bool
     snapshot*: seq[Node]
     atoms*: DOMTokenArray
 
@@ -3655,7 +3655,7 @@ proc parseURL0Document(document: EventTarget; s: Str): URL {.
 proc invalidateCollections(document: Document) =
   for collection in document.liveCollections:
     if collection != nil and collection.name > cnTreeWalker:
-      cast[Collection](collection).invalid = true
+      collection.invalid = true
 
 proc invalidateCollections*(document: Document; name: CollectionName;
     name2 = cnStatic) =
@@ -3664,7 +3664,7 @@ proc invalidateCollections*(document: Document; name: CollectionName;
   for collection in document.liveCollections:
     if collection != nil and
         (collection.name == name or collection.name == name2):
-      cast[Collection](collection).invalid = true
+      collection.invalid = true
 
 proc invalidateCollectionsRemove(document: Document; node: Node) =
   # node will be removed
@@ -3674,8 +3674,7 @@ proc invalidateCollectionsRemove(document: Document; node: Node) =
         chaDebugAssert cast[CollectionLike](collection) of NodeIterator
         cast[NodeIterator](collection).adjustForRemoval(node)
       elif collection.name > cnTreeWalker:
-        chaDebugAssert cast[CollectionLike](collection) of Collection
-        cast[Collection](collection).invalid = true
+        collection.invalid = true
 
 proc isValidCustomElementName(atom: CAtom): bool =
   const Disallowed = [
