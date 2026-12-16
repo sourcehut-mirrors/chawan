@@ -3150,7 +3150,7 @@ const ReTextStart = /\S/gu;
         force ??= !current;
         if (current != force) {
             const [x, y] = await iface.toggleImages();
-            this.setCursorXY(x, y)
+            this.setCursorXYCenter(x, y)
         }
     }
 
@@ -3218,7 +3218,7 @@ const ReTextStart = /\S/gu;
         if (iface == null)
             return;
         const [x, y] = await iface.setStyleSet(set != null, set ?? "");
-        this.setCursorXY(x, y)
+        this.setCursorXYCenter(x, y)
     }
 
     /* public */ async toggleStyling(force = undefined) {
@@ -3229,7 +3229,7 @@ const ReTextStart = /\S/gu;
         force ??= !current;
         if (current != force) {
             const [x, y] = await iface.setStyleSet(force, "");
-            this.setCursorXY(x, y)
+            this.setCursorXYCenter(x, y)
         }
     }
 
