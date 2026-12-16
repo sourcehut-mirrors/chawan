@@ -73,7 +73,7 @@ globalThis.cmd = {
             console.hide();
     },
     toggleLinkHintsAutoClick: async () => {
-        const res = await pager.toggleLinkHints();
+        const res = await buffer.toggleLinkHints();
         if (res)
             pager.click();
     },
@@ -265,7 +265,7 @@ for (const it of ["cursorLineBegin", "cursorLineTextStart", "cursorLineEnd",
         "cancel", "cursorMiddleColumn", "cursorLeftEdge", "cursorRightEdge",
         "cursorMiddle", "markURL", "reshape", "editScreen", "editSource",
         "saveLink", "saveScreen", "saveSource", "toggleImages",
-        "toggleStyling"]) {
+        "toggleStyling", "toggleLinkHints"]) {
     cmd[it] = () => buffer[it]();
 }
 
@@ -274,7 +274,7 @@ for (const it of ["redraw", "toggleSource", "nextBuffer", "prevBuffer",
         "lineInfo", "discardBuffer", "discardBufferTree", "searchForward",
         "searchBackward", "isearchForward", "isearchBackward", "discardTree",
         "dupeBuffer", "load", "loadCursor", "saveLink", "toggleImages",
-        "writeInputBuffer", "showFullAlert", "toggleLinkHints", "peek",
+        "writeInputBuffer", "showFullAlert", "peek",
         "peekCursor", "quit", "suspend", "searchPrev", "searchNext",
         "openBufferMenu", "openStyleMenu"]) {
     cmd[it] = () => pager[it]();
@@ -358,7 +358,7 @@ for (const it of ["cursorUp", "cursorDown", "cursorLeft", "cursorRight",
         "markURL", "showLinkHints", "toggleImages", "saveLink", "saveSource",
         "setCursorX", "setCursorY", "setCursorXY", "setCursorXCenter",
         "setCursorYCenter", "setCursorXYCenter", "setFromX", "setFromY",
-        "setFromXY", "find", "cancel", "reshape"]) {
+        "setFromXY", "find", "cancel", "reshape", "toggleLinkHints"]) {
     Pager.prototype[it] = function(...args) {
         return buffer[it](...args);
     }
@@ -1041,64 +1041,6 @@ Pager.prototype.ask = async function(prompt) {
     case "n": return false;
     default: return this.ask(prompt);
     }
-}
-
-/* private */
-Pager.prototype.toggleLinkHints = async function() {
-    const buffer = this.buffer;
-    buffer.markPos0();
-    const urls = await this.showLinkHints();
-    if (urls.length == 0) {
-        this.alert("No links on page");
-        return false;
-    }
-    const chars = config.input.linkHintChars;
-    function hint(n) {
-        let tmp = [];
-        for (n--; n >= 0; n = Math.floor(n / chars.length) - 1)
-            tmp.push(chars[n % chars.length]);
-        return tmp.reverse().join("");
-    }
-    const map = {};
-    let offset = Math.floor((urls.length + chars.length - 2) / (chars.length - 1));
-    for (let i = 0, j = offset; i < urls.length; i++, j++) {
-        let h = hint(j);
-        let it = map;
-        for (let k = 0, L = h.length - 1; k < L; k++)
-            it = it[h[k]] ??= {};
-        urls[i].leaf = true;
-        it[h.at(-1)] = urls[i];
-    }
-    let s = "";
-    let it = map;
-    let alert = true;
-    while (it && !it.leaf) {
-        const c = await this.askChar(s);
-        if (c == '\b' || c == '\x7f') {
-            if (s.length == 0) {
-                alert = false;
-                break;
-            }
-            s = s.substring(0, s.length - 1);
-            it = map;
-            for (const c2 of s)
-                it = it[c2];
-        } else if (c == '\x03' || c == '\x07') { /* C-c or C-g */
-            alert = false;
-            break;
-        } else {
-            it = it[c];
-            s += c;
-        }
-    }
-    buffer.hideLinkHints();
-    if (it?.leaf) {
-        this.setCursorXY(it.x, it.y);
-        buffer.markPos();
-        return true;
-    } else if (alert)
-        this.alert("No such hint");
-    return false;
 }
 
 /* private */
@@ -2550,6 +2492,26 @@ const ReTextStart = /\S/gu;
         return this.iface?.hoverCachedImage ?? "";
     }
 
+    /* private */ async getHover(name) {
+        const iface = this.iface;
+        if (iface == null)
+            return "";
+        await iface.syncHoverText();
+        return iface[name];
+    }
+
+    /* public */ async getHoverLink() {
+        return this.getHover("hoverLink");
+    }
+
+    /* public */ async getHoverTitle() {
+        return this.getHover("hoverTitle");
+    }
+
+    /* public */ async getHoverImage() {
+        return this.getHover("hoverImage");
+    }
+
     /* public */ find(dir) {
         switch (dir) {
         case "prev": return this.prev;
@@ -3231,6 +3193,63 @@ const ReTextStart = /\S/gu;
             const [x, y] = await iface.setStyleSet(force, "");
             this.setCursorXYCenter(x, y)
         }
+    }
+
+    /* public */ async toggleLinkHints() {
+        this.markPos0();
+        const urls = await this.showLinkHints();
+        if (urls.length == 0) {
+            this.alert("No links on page");
+            return false;
+        }
+        const chars = config.input.linkHintChars;
+        function hint(n) {
+            let tmp = [];
+            for (n--; n >= 0; n = Math.floor(n / chars.length) - 1)
+                tmp.push(chars[n % chars.length]);
+            return tmp.reverse().join("");
+        }
+        const map = {};
+        let offset = Math.floor((urls.length + chars.length - 2) /
+                                (chars.length - 1));
+        for (let i = 0, j = offset; i < urls.length; i++, j++) {
+            let h = hint(j);
+            let it = map;
+            for (let k = 0, L = h.length - 1; k < L; k++)
+                it = it[h[k]] ??= {};
+            urls[i].leaf = true;
+            it[h.at(-1)] = urls[i];
+        }
+        let s = "";
+        let it = map;
+        let alert = true;
+        while (it && !it.leaf) {
+            const c = await pager.askChar(s);
+            if (c == '\b' || c == '\x7f') {
+                if (s.length == 0) {
+                    alert = false;
+                    break;
+                }
+                s = s.substring(0, s.length - 1);
+                it = map;
+                for (const c2 of s)
+                    it = it[c2];
+            } else if (c == '\x03' || c == '\x07') { /* C-c or C-g */
+                alert = false;
+                break;
+            } else {
+                it = it[c];
+                s += c;
+            }
+        }
+        this.hideLinkHints();
+        if (it?.leaf) {
+            this.setCursorXY(it.x, it.y);
+            this.markPos();
+            return true;
+        } else if (alert)
+            this.alert("No such hint");
+        return false;
     }
 
     /* public */ async saveScreen() {

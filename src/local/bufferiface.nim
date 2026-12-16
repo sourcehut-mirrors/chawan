@@ -285,6 +285,9 @@ type
     jumpMark: PagePos
     marks: seq[Mark]
     init*: BufferInit
+    updateHoverCount: int # count of queued updateHover commands
+    updateHoverPromise: JSObject # promise for getHoverTextAsync
+    updateHoverCallback: JSCallback
 
   BufferInit* = JSRef[BufferInitObj]
 
@@ -1095,6 +1098,14 @@ proc updateHoverFromStream(ctx: JSContext; iface: BufferInterface;
     for (ht, s) in res:
       iface.hoverText[ht] = s
     iface.refreshStatus = true
+  dec iface.updateHoverCount
+  if iface.updateHoverCount == 0 and iface.updateHoverCallback != nil:
+    iface.updateHoverPromise = JSObject(nil)
+    let rt = JS_GetRuntime(ctx)
+    let inScript = rt.getOpaque().inScript
+    let res = ctx.call(move(iface.updateHoverCallback), JS_UNDEFINED.vc)
+    rt.cleanUpCallback(inScript)
+    return res
   return JS_UNDEFINED
 
 jsClassPublicDef(BufferInterface):
@@ -1194,6 +1205,18 @@ jsClassPublicDef(BufferInterface):
       jsmfget("hoverImage", htImage),
       jsmfget("hoverCachedImage", htCachedImage).} =
     iface.hoverText[t]
+
+  proc syncHoverText(ctx: JSContext; iface: BufferInterface): JSValue
+      {.jsfunc.} =
+    if iface.updateHoverCount == 0:
+      return JS_UNDEFINED
+    if iface.updateHoverPromise == nil:
+      var resolve: JSCallback
+      var reject: JSCallback
+      let promise = ?ctx.newPromiseCapability(resolve, reject)
+      iface.updateHoverPromise = promise
+      iface.updateHoverCallback = resolve
+    return iface.updateHoverPromise.toJSValue()
 
   # Marks
   proc markPos0(iface: BufferInterface) {.jsfunc.} =
@@ -1572,6 +1595,7 @@ jsClassPublicDef(BufferInterface):
       w.swrite(iface.cursory)
     do:
       return
+    inc iface.updateHoverCount
     iface.addPromise(updateHoverFromStream)
 
   proc windowChange(ctx: JSContext; iface: BufferInterface; x, y: int): JSValue

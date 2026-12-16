@@ -511,6 +511,17 @@ Following properties (functions/getters) are defined by `Buffer`:
 `markURL()`
 : Convert URL-like strings to anchors on the current page.
 
+`toggleLinkHints()`
+: Show hints before each clickable element (e.g. links).  After typing a
+  hint, the cursor is placed on the respective link, and a truthy value
+  is returned (currently `true`).  If the user cancels the operation
+  (e.g. with C-c), a falsy value is returned (currently `false`).
+
+  (Note: the language about the return value is intentionally vague so it
+  may be changed in the future to provide information about the hovered
+  link.  However, it will always work the same if you test the result in
+  an if statement.)
+
 `showLinkHints()`
 : Display link hints on the page.  Mainly intended for the built-in
   toggleLinkHints command.
@@ -575,10 +586,21 @@ Following properties (functions/getters) are defined by `Buffer`:
 : Getter for the buffer's URL.  Note: this returns a `URL` object, not a
   string.
 
-`hoverTitle`, `hoverLink`, `hoverImage`
+`hoverLink`, `hoverTitle`, `hoverImage`
 : Getter for the string representation of the element title/link/image
-  currently under the cursor.  Returns the empty string if no title is
-  found.
+  currently under the cursor, as displayed on the status bar.  Returns the
+  empty string if no title is found.
+
+`async getHoverLink()`, `async getHoverTitle()`, `async getHoverImage()`
+: Getter for the string representation of the element title/link/image
+  currently under the cursor.  The difference from the synchronous
+  getters (`hoverLink` etc.) is that those may return text for the
+  previous element after moving the cursor, but these functions will
+  always produce text for the current cursor position.
+
+  (Use `hoverLink` if you're interested in what is shown in the status
+  bar, and `getHoverLink` if you're interested in what the cursor
+  currently points to.)
 
 `cursorx`, `cursory`
 : The x/y position of the cursor inside the buffer.

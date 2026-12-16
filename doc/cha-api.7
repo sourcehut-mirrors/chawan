@@ -572,6 +572,20 @@ text.
 \f[CR]markURL()\f[R]
 Convert URL\-like strings to anchors on the current page.
 .TP
+\f[CR]toggleLinkHints()\f[R]
+Show hints before each clickable element (e.g.\ links).
+After typing a hint, the cursor is placed on the respective link, and a
+truthy value is returned (currently \f[CR]true\f[R]).
+If the user cancels the operation (e.g.\ with C\-c), a falsy value is
+returned (currently \f[CR]false\f[R]).
+.RS
+(Note: the language about the return value is intentionally vague so it
+may be changed in the future to provide information about the hovered
+link.
+However, it will always work the same if you test the result in an if
+statement.)
+.RE
+.TP
 \f[CR]showLinkHints()\f[R]
 Display link hints on the page.
 Mainly intended for the built\-in toggleLinkHints command.
@@ -647,10 +661,23 @@ Set the selected author style set on the page.
 Getter for the buffer\(cqs URL.
 Note: this returns a \f[CR]URL\f[R] object, not a string.
 .TP
-\f[CR]hoverTitle\f[R], \f[CR]hoverLink\f[R], \f[CR]hoverImage\f[R]
+\f[CR]hoverLink\f[R], \f[CR]hoverTitle\f[R], \f[CR]hoverImage\f[R]
+Getter for the string representation of the element title/link/image
+currently under the cursor, as displayed on the status bar.
+Returns the empty string if no title is found.
+.TP
+\f[CR]async getHoverLink()\f[R], \f[CR]async getHoverTitle()\f[R], \f[CR]async getHoverImage()\f[R]
 Getter for the string representation of the element title/link/image
 currently under the cursor.
-Returns the empty string if no title is found.
+The difference from the synchronous getters (\f[CR]hoverLink\f[R] etc.)
+is that those may return text for the previous element after moving the
+cursor, but these functions will always produce text for the current
+cursor position.
+.RS
+(Use \f[CR]hoverLink\f[R] if you\(cqre interested in what is shown in
+the status bar, and \f[CR]getHoverLink\f[R] if you\(cqre interested in
+what the cursor currently points to.)
+.RE
 .TP
 \f[CR]cursorx\f[R], \f[CR]cursory\f[R]
 The x/y position of the cursor inside the buffer.

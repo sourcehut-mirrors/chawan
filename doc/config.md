@@ -1221,8 +1221,8 @@ addBookmark
 toggleLinkHints
 : **f**
 
-: Show hints before each link (or button).  After typing a hint, the cursor
-  is placed on the respective link.
+: Show hints before each clickable element (e.g. links).  After typing a
+  hint, the cursor is placed on the respective link.
 
   The hint character set may be customized with `input.link-hint-chars`.
 
