@@ -1869,7 +1869,7 @@ const ReTextStart = /\S/gu;
         if (iface != null)
             this.#connected("connected", iface);
         else
-            init.connected = this.#connected.bind(this);
+            init.setConnected(this.#connected.bind(this));
     }
 
     /* public */ get acursorx() {

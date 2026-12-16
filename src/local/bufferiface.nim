@@ -561,7 +561,7 @@ jsClassPublicDef(BufferInit):
       ctx.toJSConst(force))
 
   proc setConnected(ctx: JSContext; init: BufferInit; connected: JSCallback):
-        JSValue {.jsfset: "connected".} =
+        JSValue {.jsfunc.} =
     if init.connected != nil:
       return JS_ThrowTypeError(ctx, "connected is already set")
     init.connected = connected

@@ -1017,6 +1017,8 @@ proc bindReplaceableSet(stmts: NimNode; info: RegistryInfo) =
 proc bindGetSet(info: RegistryInfo) =
   var replaceableId = 0u16
   for it in info.getset:
+    if it.get == nil and it.set != nil:
+      warning("got setter without getter for " & $it.s)
     let get = if it.get != nil: it.get else: newNilLit()
     let set = if it.set != nil: it.set else: newNilLit()
     let k = it.s

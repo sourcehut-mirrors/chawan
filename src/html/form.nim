@@ -479,7 +479,7 @@ jsClassDef(RadioNodeList):
         return domStr("on")
     domStr("")
 
-  proc setValue(this: RadioNodeList; s: DOMString) {.jsfset.} =
+  proc setValue(this: RadioNodeList; s: DOMString) {.jsfset: "value".} =
     this.asCollection.refreshCollection()
     for node in this.snapshot:
       let input = node as HTMLInputElement
