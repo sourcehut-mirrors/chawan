@@ -131,7 +131,6 @@ type
     loader*: FileLoader
     internalDocument*: EventTarget
     timeouts*: TimeoutState
-    importMapsAllowed*: bool
     dangerAlwaysSameOrigin: bool # for client, insecure if Window sets true
     remoteSheetNum*: uint32
     loadedSheetNum*: uint32
@@ -803,10 +802,6 @@ proc getWindow*(ctx: JSContext): Window =
 proc getOrigin(ctx: JSContext): Origin {.exportc: "cha_$1".} =
   ctx.getGlobal().settings.origin
 
-template jsctx*(window: Window): JSContext =
-  #TODO remove
-  window.realm
-
 proc setEvent(ctx: JSContext; event: Event): Event {.exportc: "cha_$1".} =
   let window = ctx.getWindow()
   if window != nil:
@@ -849,10 +844,11 @@ proc checkCORSRequest*(window: Window; input: Request): bool =
   if window.corsCache.getOrDefault(input.url.toStr()) != nil:
     return false
   input.headers[byteStr("Origin")] = requestOrigin
-  let headers = newHeaders(hgRequest, @{byteStr("Origin"): requestOrigin})
+  let ctx = window.realm
+  let headers = ctx.newHeaders(hgRequest, @{byteStr("Origin"): requestOrigin})
   if headers == nil:
     return false
-  let request = newRequest(input.url, hmOptions, headers)
+  let request = ctx.newRequest(input.url, hmOptions, headers)
   if request == nil:
     return false
   let response = window.loader.doRequest(request)
@@ -1238,7 +1234,6 @@ proc newWindow*(ctx: JSContext; scripting: ScriptingMode;
     imageTypes: imageTypes,
     userAgent: userAgent,
     referrer: referrer,
-    importMapsAllowed: true,
     timeOrigin: getTime(scripting),
     history: history
   )

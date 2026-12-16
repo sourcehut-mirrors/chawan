@@ -573,7 +573,7 @@ jsClassDef(HTMLOptionsCollection):
     for i in len ..< u:
       let option = document.newHTMLElement(ctx, ttOption)
       if option == nil:
-        return JS_ThrowOutOfMemory(ctx)
+        return JS_EXCEPTION
       parent.append(ctx, option.asNode)
     ctx.insertBeforeUndefined(parent, value, jsNull(Node))
 
@@ -856,7 +856,7 @@ proc submitFormInit*(form: HTMLFormElement; window: Window;
       let search = serializeFormURLEncoded(entryList, charset,
         spaceAsPlus = false, questionMark = true)
       parsedAction.setSearch(search)
-      return newRequest(parsedAction, httpMethod)
+      return window.realm.newRequest(parsedAction, httpMethod)
     # mail as body
     let body = if enctype == fetTextPlain: # ignores charset
       percentEncode(serializePlainTextFormData(entryList),
@@ -868,16 +868,16 @@ proc submitFormInit*(form: HTMLFormElement; window: Window;
       initStrM("?body=", body)
     else:
       initStrM(parsedAction.search, "&body=", body)
-    return newRequest(parsedAction, httpMethod)
+    return window.realm.newRequest(parsedAction, httpMethod)
   elif schemeType in {stFtp, stJavascript} or
       schemeType == stData and httpMethod == hmPost:
-    return newRequest(parsedAction) # get action URL
+    return window.realm.newRequest(parsedAction) # get action URL
   elif httpMethod == hmGet:
     # mutate action URL
     let search = serializeFormURLEncoded(entryList, charset,
       questionMark = true)
     parsedAction.setSearch(search)
-    return newRequest(parsedAction, httpMethod)
+    return window.realm.newRequest(parsedAction, httpMethod)
   else:
     # submit as entity body
     var contentType = enctype.toStr()
@@ -904,12 +904,13 @@ proc submitFormInit*(form: HTMLFormElement; window: Window;
       if charset != csUtf8:
         text = text.encodeAll(charset)
       RequestBody(t: rbtString, s: text)
-    let headers = newHeaders(hgRequest, @{
+    let ctx = window.realm
+    let headers = ctx.newHeaders(hgRequest, @{
       byteStr("Content-Type"): contentType.asByteString
     })
     if headers == nil:
       return Request(nil)
-    return newRequest(parsedAction, httpMethod, headers, body)
+    return ctx.newRequest(parsedAction, httpMethod, headers, body)
 
 proc newFormDataImpl(ctx: JSContext; argv: varargs[JSValueConst]):
     Opt[FormData] {.exportc: "cha_$1".} =
@@ -967,7 +968,7 @@ jsClassPublicDef(HTMLFormElement):
       {.jsgetownpropall.} =
     let elements = this.elements()
     if elements == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION # OOM
     return ctx.getter(elements, atom)
 
   proc length(this: HTMLFormElement): uint32 {.jsfget.} =
@@ -1079,7 +1080,7 @@ proc newOption(ctx: JSContext; _: JSValueConst; argc: cint;
     if text.len > 0:
       let node = document.createTextNode(text)
       if node == nil:
-        return JS_ThrowOutOfMemory(ctx)
+        return JS_EXCEPTION
       this.asParentNode.append(ctx, node.asNode)
   if argc >= 2 and not JS_IsUndefined(argv[1]):
     var value: DOMString
@@ -1240,7 +1241,7 @@ jsClassPublicDef(HTMLSelectElement):
       {.jsgetownprop.} =
     let options = this.options()
     if options == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION # OOM
     return ctx.getter(options, u)
 
   proc item(this: HTMLSelectElement; u: uint32): Element {.jsnfunc.} =
@@ -1312,7 +1313,7 @@ jsClassPublicDef(HTMLSelectElement):
       before = JS_NULL.vc): JSValue {.jsfunc.} =
     let options = this.options()
     if options == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION # OOM
     return ctx.add(options, element, before)
 
   proc remove(ctx: JSContext; this: HTMLSelectElement;

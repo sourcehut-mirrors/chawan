@@ -656,7 +656,7 @@ proc updateHover(bc: BufferContext; handle: PagerHandle;
 
 proc rewind(bc: BufferContext; data: InputData; offset: uint64): bool =
   let url = parseURL0(initStrM("cache:", bc.cacheId, '?', offset))
-  let response = bc.loader.doRequest(newRequest(url))
+  let response = bc.loader.doRequest(bc.window.realm.newRequest(url))
   if response.stream == nil:
     return false
   bc.loader.resume(response.outputId)
@@ -980,7 +980,7 @@ proc submitFormClick(bc: BufferContext; form: HTMLFormElement;
     let url = bc.evalJSURL(request.url, str("text/plain"))
     if url == nil:
       return Request(nil)
-    return newRequest(url, hmGet)
+    return form.realm.newRequest(url, hmGet)
   return request
 
 proc setFocus(bc: BufferContext; e: Element) =
@@ -1096,7 +1096,7 @@ proc click(bc: BufferContext; anchor: HTMLAnchorElement): ClickResult =
       anchor.flags.incl(efVisited)
       anchor.asElement.invalidate()
       bc.maybeReshape()
-    return initClickResult(newRequest(url, hmGet))
+    return initClickResult(anchor.realm.newRequest(url, hmGet))
   return initClickResult()
 
 proc click(bc: BufferContext; option: HTMLOptionElement): ClickResult =
@@ -1135,7 +1135,7 @@ proc click(bc: BufferContext; audio: HTMLAudioElement): ClickResult =
   if src != "":
     let url = audio.asNode.document.parseURL0(src)
     if url != nil:
-      return initClickResult(newRequest(url), contentType)
+      return initClickResult(audio.realm.newRequest(url), contentType)
   return initClickResult()
 
 proc click(bc: BufferContext; video: HTMLVideoElement): ClickResult =
@@ -1144,7 +1144,7 @@ proc click(bc: BufferContext; video: HTMLVideoElement): ClickResult =
   if src != "":
     let url = video.asNode.document.parseURL0(src)
     if url != nil:
-      return initClickResult(newRequest(url), contentType)
+      return initClickResult(video.realm.newRequest(url), contentType)
   return initClickResult()
 
 # Used for frame, ifframe
@@ -1154,7 +1154,7 @@ proc clickFrame(bc: BufferContext; frame: Element): ClickResult =
   if src != "":
     let url = frame.asNode.document.parseURL0(src)
     if url != nil:
-      return initClickResult(newRequest(url))
+      return initClickResult(frame.realm.newRequest(url))
   return initClickResult()
 
 const InputTypePrompt = [
@@ -1315,7 +1315,7 @@ proc click(bc: BufferContext; handle: PagerHandle;
   if not canceled and clickable != nil:
     return bc.click(clickable)
   if url != nil:
-    return initClickResult(newRequest(url, hmGet))
+    return initClickResult(bc.window.realm.newRequest(url, hmGet))
   return initClickResult()
 
 proc clickCallback(bc: RootRef; element: HTMLElement) {.exportc: "cha_$1".} =
@@ -1788,8 +1788,7 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
     )
     if bc.window == nil or bc.window.addScripting(ctx, url).isErr:
       discard chaStderr.writeLine("failed to initialize JS")
-      if bc.window != nil:
-        discard chaStderr.writeLine(ctx.getExceptionMsg())
+      discard chaStderr.writeLine(ctx.getExceptionMsg())
       quit(1)
     rt.getOpaque().logExceptionCb = logException
     bc.window.bc = bc

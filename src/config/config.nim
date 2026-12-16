@@ -2079,7 +2079,7 @@ proc applyEntry(ctx: JSContext; config: Config; entry: var ConfigEntry) =
     of cocHeaders:
       let init = entry.headers
       if init.clear:
-        config.defaultHeaders = newHeaders(hgRequest, init.s)
+        config.defaultHeaders = ctx.newHeaders(hgRequest, init.s)
       else:
         for it in init.s:
           config.defaultHeaders[it.name] = it.value
@@ -2619,7 +2619,7 @@ proc newConfig*(ctx: JSContext; dir, dataDir: Str): Config =
   let page = newActionMap(ctx, PageCommands, str(""))
   let line = newActionMap(ctx, LineCommands, str("writeInputBuffer"))
   let select = newActionMap(ctx, SelectCommands, str(""))
-  let defaultHeaders = newHeaders(hgRequest, @{
+  let defaultHeaders = ctx.newHeaders(hgRequest, @{
     byteStr("User-Agent"): byteStr("chawan"),
     byteStr("Accept"): byteStr("text/html, text/*;q=0.5, */*;q=0.4"),
     byteStr("Accept-Encoding"): byteStr("gzip, deflate, br"),
@@ -2628,7 +2628,6 @@ proc newConfig*(ctx: JSContext; dir, dataDir: Str): Config =
     byteStr("Cache-Control"): byteStr("no-cache")
   })
   if page == nil or line == nil or select == nil or defaultHeaders == nil:
-    JS_ThrowOutOfMemory(ctx)
     return Config(nil)
   let config = ctx.jsNew ConfigObj(
     dir: dir,

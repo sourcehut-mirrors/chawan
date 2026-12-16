@@ -142,7 +142,8 @@ proc loadSVG*(window: Window; svg: SVGSVGElement) =
       return
   let imageId = window.getImageId()
   let loader = window.loader
-  let (ps, svgres) = loader.doPipeRequest(initStrM("svg-", imageId))
+  let ctx = window.realm
+  let (ps, svgres) = loader.doPipeRequest(ctx, initStrM("svg-", imageId))
   if ps == nil:
     return
   let cacheId = loader.addCacheFile(svgres.outputId)
@@ -150,10 +151,10 @@ proc loadSVG*(window: Window; svg: SVGSVGElement) =
   ps.sclose()
   if res.isErr:
     return
-  let request = newRequest(
+  let request = ctx.newRequest(
     str("img-codec+svg+xml:decode"),
     httpMethod = hmPost,
-    headers = newHeaders(hgRequest, @{
+    headers = ctx.newHeaders(hgRequest, @{
       byteStr("Cha-Image-Info-Only"): byteStr("1")
     }),
     body = RequestBody(t: rbtOutput, outputId: svgres.outputId),

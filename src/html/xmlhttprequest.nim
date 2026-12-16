@@ -241,7 +241,7 @@ jsClassDef(XMLHttpRequest):
 
   proc newXMLHttpRequest(ctx: JSContext): XMLHttpRequest {.jsctor.} =
     let upload = ctx.jsNew XMLHttpRequestUploadObj()
-    let headers = newHeaders(hgRequest)
+    let headers = ctx.newHeaders(hgRequest)
     let response = ctx.makeNetworkError()
     if upload == nil or headers == nil or response == nil:
       return XMLHttpRequest(nil)
@@ -289,7 +289,7 @@ jsClassDef(XMLHttpRequest):
     else:
       this.flags.incl(xhrfSync)
     this.requestMethod = httpMethod
-    this.headers = newHeaders(hgRequest)
+    this.headers = ctx.newHeaders(hgRequest)
     this.response = ctx.makeNetworkError()
     this.received = initGrowbuf()
     this.requestURL = parsedURL
@@ -339,11 +339,10 @@ jsClassDef(XMLHttpRequest):
     let credentials = if this.withCredentials: cmInclude else: cmSameOrigin
     #TODO unsafe request flag, client, initiator type
     let urlCredentials = this.requestURL.includesCredentials()
-    let request = newRequest(this.requestURL, this.requestMethod, this.headers,
-      credentials = credentials, urlCredentials = urlCredentials,
+    let request = ctx.newRequest(this.requestURL, this.requestMethod,
+      this.headers, credentials = credentials, urlCredentials = urlCredentials,
       mode = rmCors)
     if request == nil:
-      JS_ThrowOutOfMemory(ctx)
       return err()
     if not JS_IsNull(body):
       var document: Document
@@ -486,7 +485,7 @@ jsClassDef(XMLHttpRequest):
       of xhrtBlob:
         let len = this.received.len
         let p = cast[ptr UncheckedArray[uint8]](movePtr(this.received))
-        let blob = newBlob(p, len, this.getContentType(), deallocGrowbuf)
+        let blob = ctx.newBlob(p, len, this.getContentType(), deallocGrowbuf)
         ctx.toJSNew(blob)
       of xhrtDocument:
         #TODO this is certainly not compliant

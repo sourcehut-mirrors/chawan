@@ -6993,7 +6993,7 @@ void *JS_NewForeignObject(JSContext *ctx, JSClassID class_id, size_t size)
 
     obj = JS_NewForeignObjectRT(ctx->rt, class_id, size);
     if (!obj) {
-        /* XXX: JS_ThrowOutOfMemory? */
+        JS_ThrowOutOfMemory(ctx);
         return NULL;
     }
     js_data_to_foreign(obj)->realm_idx = JS_DupContext(ctx)->context_idx + 1;

@@ -92,7 +92,7 @@ proc loadJSModule(ctx: JSContext; moduleName: cstringConst; opaque: pointer):
   if url == nil:
     JS_ThrowTypeError(ctx, "invalid URL: %s", moduleName)
     return nil
-  let request = newRequest(url)
+  let request = ctx.newRequest(url)
   if not window.checkCORSRequest(request):
     JS_ThrowTypeError(ctx, "CORS request to %s not allowed", moduleName)
     return nil
@@ -261,9 +261,6 @@ proc getLoader(ctx: JSContext): FileLoader {.exportc: "cha_$1".} =
   ctx.getGlobal().loader
 
 proc addScripting*(window: Window; ctx: JSContext; url: URL): Opt[void] =
-  if window == nil:
-    JS_ThrowOutOfMemory(ctx)
-    return err()
   let rt = JS_GetRuntime(ctx)
   let ctxOpaque = ctx.getOpaque()
   ?ctx.addCommonModules(window, url)
@@ -295,13 +292,11 @@ proc newClient*(ctx: JSContext; loader: FileLoader): Window =
     autofocus = false, hmFalse, unsafeAddr dummyAttrs, loader, url, @[],
     str(""), str(""), str(""), nil)
   if window == nil:
-    JS_ThrowOutOfMemory(ctx)
     return Window(nil)
   if ctx.addCommonModules(window, url).isErr:
     return Window(nil)
   window.document = newDocument(ctx, url, url.origin)
   if window.document == nil:
-    JS_ThrowOutOfMemory(ctx)
     return Window(nil)
   window
 

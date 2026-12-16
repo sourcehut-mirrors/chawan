@@ -205,9 +205,9 @@ proc init(ctx: JSContext; blob: Blob; parts: seq[BlobPart];
         part.s = part.s.normalizeLF()
   ctx.init(blob, parts, blobType)
 
-proc newBlob*(buffer: pointer; size: int; contentType: Str;
+proc newBlob*(ctx: JSContext; buffer: pointer; size: int; contentType: Str;
     deallocFun: DeallocFun; opaque: pointer = nil): Blob =
-  jsNew BlobObj(
+  ctx.jsNew BlobObj(
     buffer: buffer,
     size: size,
     contentType: contentType,

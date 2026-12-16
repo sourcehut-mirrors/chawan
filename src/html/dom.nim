@@ -744,7 +744,7 @@ proc execute*(element: HTMLScriptElement)
 proc prepare*(element: HTMLScriptElement; ctx: JSContext)
 proc fetchDescendantsAndLink(element: HTMLScriptElement; script: Script;
   destination: RequestDestination; onComplete: OnCompleteProc)
-proc fetchSingleModule(element: HTMLScriptElement; url: URL;
+proc fetchSingleModule(element: HTMLScriptElement; ctx: JSContext; url: URL;
   destination: RequestDestination; options: ScriptOptions; referrer: URL;
   isTopLevel: bool; onComplete: OnCompleteProc)
 proc updateSheet*(this: HTMLStyleElement)
@@ -1158,7 +1158,8 @@ proc loadSheet(window: Window; this: SheetElement; url: URL; charset: Charset;
     i: i,
     finish: finish
   )
-  window.corsFetch(newRequest(url), loadSheet0, env)
+  let ctx = window.realm
+  window.corsFetch(ctx.newRequest(url), loadSheet0, env)
 
 proc loadSheet(window: Window; this: SheetElement; url: URL;
     finish: LoadSheetFinish) =
@@ -1288,17 +1289,21 @@ proc loadImage0(opaque: RootRef; response: Response) =
     window.loader.close(response)
     window.imageLoaded()
     return
-  let request = newRequest(
-    url,
-    httpMethod = hmPost,
-    headers = newHeaders(hgRequest, @{
-      byteStr("Cha-Image-Info-Only"): byteStr("1")
-    }),
-    body = RequestBody(t: rbtOutput, outputId: response.outputId),
-    internal = true
-  )
+  let ctx = window.realm
+  let headers = ctx.newHeaders(hgRequest, @{
+    byteStr("Cha-Image-Info-Only"): byteStr("1")
+  })
+  if headers != nil:
+    let request = ctx.newRequest(
+      url,
+      httpMethod = hmPost,
+      headers = headers,
+      body = RequestBody(t: rbtOutput, outputId: response.outputId),
+      internal = true
+    )
+    if request != nil:
+      window.corsFetch(request, loadImageFinish, opaque)
   cachedURL.subtype = subtype
-  window.corsFetch(request, loadImageFinish, opaque)
   window.loader.close(response)
   var expiry = -1i64
   for s in response.headers.getAllCommaSplit(byteStr("Cache-Control")):
@@ -1357,10 +1362,13 @@ proc loadImage*(window: Window; image: HTMLImageElement) =
     shared: @[image.toWeak()]
   )
   window.imageURLCache.put(cachedURL)
-  let headers = newHeaders(hgRequest, @{byteStr("Accept"): byteStr("*/*")})
-  inc window.remoteImageNum
-  let request = newRequest(url, headers = headers)
-  window.corsFetch(request, loadImage0, cachedURL)
+  let ctx = window.realm
+  let headers = ctx.newHeaders(hgRequest, @{byteStr("Accept"): byteStr("*/*")})
+  if headers != nil:
+    let request = ctx.newRequest(url, headers = headers)
+    if request != nil:
+      inc window.remoteImageNum
+      window.corsFetch(request, loadImage0, cachedURL)
 
 proc ensureLayout(window: Window; element: Element) =
   if window.bc != nil:
@@ -2143,8 +2151,7 @@ proc cloneNodeImpl(ctx: JSContext; node: Node; document: Document; deep: bool;
     parent: ParentNode; fallbackRegistry: CustomElementRegistry): Opt[Node] =
   let copy = node.clone(ctx, document, deep, fallbackRegistry)
   if copy == nil:
-    JS_ThrowOutOfMemory(ctx)
-    return err()
+    return err() # OOM
   if parent != nil:
     parent.append(ctx, copy)
   if deep:
@@ -2169,8 +2176,7 @@ proc cloneNodeImpl(ctx: JSContext; node: Node; document: Document; deep: bool;
         slotAssignment: shadow.slotAssignment,
       ), shadow.globalCustomElements)
       if copyShadow == nil:
-        JS_ThrowOutOfMemory(ctx)
-        return err()
+        return err() # OOM
       copyShadow.declarative = shadow.declarative
       copyShadow.unsetCustomElements = shadow.unsetCustomElements
       for child in shadow.asParentNode.childList:
@@ -2579,8 +2585,7 @@ proc toNodes(ctx: JSContext; nodes: openArray[JSValueConst];
       ?ctx.fromJS(it, ds)
       let text = document.createTextNode(ds)
       if text == nil:
-        JS_ThrowOutOfMemory(ctx)
-        return err()
+        return err() # OOM
       res.add(text.asNode)
   ok()
 
@@ -2599,8 +2604,7 @@ proc toNode(ctx: JSContext; argv: openArray[JSValueConst];
   ?ctx.toNodes(argv, document, nodes)
   let fragment = ctx.toNode(nodes, document)
   if fragment == nil:
-    JS_ThrowOutOfMemory(ctx)
-    return err()
+    return err() # OOM
   ok(fragment)
 
 proc previousSiblingExcept(this: Node; nodes: openArray[Node]): Node =
@@ -3962,7 +3966,9 @@ jsClassPublicDef(Document):
     let window = ?ctx.getCookieWindow(document)
     if window == nil:
       return ctx.toJS("")
-    let request = newRequest(str("x-cha-cookie:get-all"), internal = true)
+    let request = ctx.newRequest(str("x-cha-cookie:get-all"), internal = true)
+    if request == nil:
+      return JS_EXCEPTION
     let response = window.loader.doRequest(request)
     if response.stream == nil:
       return JS_ThrowInternalError(ctx, "internal error in cookie getter")
@@ -3975,11 +3981,15 @@ jsClassPublicDef(Document):
     let window = ?ctx.getCookieWindow(document)
     if window == nil:
       return ok()
-    let headers = newHeaders(hgRequest, @{
+    let headers = ctx.newHeaders(hgRequest, @{
       byteStr("Set-Cookie"): cookie.asByteString
     })
-    let request = newRequest(str("x-cha-cookie:set"), hmPost, headers,
+    if headers == nil:
+      return err()
+    let request = ctx.newRequest(str("x-cha-cookie:set"), hmPost, headers,
       credentials = cmOmit, internal = true)
+    if request == nil:
+      return err()
     let response = window.loader.doRequest(request)
     window.loader.close(response)
     ok()
@@ -4380,7 +4390,7 @@ jsClassRaw(DOMImplementationDef, "DOMImplementation"):
       charset: csUtf8
     )
     if document == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION
     let qualifiedName = DOMString(qualifiedName).asStr.toAtom()
     let element = if qualifiedName != satUempty:
       ?ctx.createElementNS(document.asDocument, namespace, qualifiedName)
@@ -4401,14 +4411,14 @@ jsClassRaw(DOMImplementationDef, "DOMImplementation"):
       title = JS_UNDEFINED.vc): JSValue {.jsfunc.} =
     let doc = newDocument(ctx)
     if doc == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION
     doc.contentType = satTextHtml
     let doctype = doc.newDocumentType(str("html"), str(""), str(""))
     let html = doc.newHTMLElement(ctx, ttHtml)
     let head = doc.newHTMLElement(ctx, ttHead)
     let body = doc.newHTMLElement(ctx, ttBody)
     if doctype == nil or html == nil or head == nil or body == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION
     doc.asParentNode.append(ctx, doctype.asNode)
     doc.asParentNode.append(ctx, html.asNode)
     html.asParentNode.append(ctx, head.asNode)
@@ -4418,7 +4428,7 @@ jsClassRaw(DOMImplementationDef, "DOMImplementation"):
       let titleElement = doc.newHTMLElement(ctx, ttTitle)
       let text = doc.createTextNode(ds)
       if titleElement == nil or text == nil:
-        return JS_ThrowOutOfMemory(ctx)
+        return JS_EXCEPTION
       titleElement.asParentNode.append(ctx, text.asNode)
       head.asParentNode.append(ctx, titleElement.asNode)
     html.asParentNode.append(ctx, body.asNode)
@@ -6149,7 +6159,7 @@ jsClassPublicDef(Element):
     let fragment = ctx.parseFragment(parent.asParentNode,
       DOMString(s).toOpenArray())
     if fragment == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION
     ctx.replaceChildWithThrow(parent.asParentNode, element.asNode,
       fragment.asNode)
 
@@ -6168,11 +6178,11 @@ jsClassPublicDef(Element):
         not this.asNode.document.isxml and nodeCtx.tagType == ttHtml:
       nodeCtx = this.asNode.document.newHTMLElement(ctx, ttBody).asElement
       if nodeCtx == nil:
-        return JS_ThrowOutOfMemory(ctx)
+        return JS_EXCEPTION
     let fragment = ctx.parseFragment(nodeCtx.asParentNode,
       text.toOpenArray()).asNode
     if fragment == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION # OOM
     case position
     of iapBeforeBegin: this.parentNode.insert(ctx, fragment, this.asNode)
     of iapAfterBegin:
@@ -6190,7 +6200,7 @@ jsClassPublicDef(Element):
       position, s: DOMString): JSValue {.jsfunc.} =
     let text = this.asNode.document.createTextNode(s).asNode
     if text == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION
     discard ?trace(ctx.insertAdjacent(this, position, text))
     return JS_UNDEFINED
 
@@ -6313,7 +6323,7 @@ jsClassPublicDef(Element):
       {.jsfunc, jsfunc: "setAttributeNodeNS".} =
     let attributes = element.attributes
     if attributes == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION # OOM
     ctx.setNamedItem(attributes, attr)
 
   proc removeAttributeNode(ctx: JSContext; element: Element; attr: Attr):
@@ -6446,7 +6456,7 @@ jsClassPublicDef(Element):
       return JS_ThrowDOMExceptionNoParent(ctx)
     let fragment = this.toInnerText(ctx, DOMString(ds).toOpenArray())
     if fragment == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION # OOM
     if fragment.asParentNode.firstChild == nil:
       let text = this.asNode.document.createTextNode(domStr(""))
       if text != nil:
@@ -7299,7 +7309,6 @@ jsClassDef(HTMLBaseElement):
 
 # <canvas>
 type ToBlobEnv {.final.} = ref object of BlobOpaque
-  ctx: JSContextTraced
   callback: JSCallback
   isPNG: bool
   this: HTMLCanvasElement
@@ -7307,61 +7316,63 @@ type ToBlobEnv {.final.} = ref object of BlobOpaque
 
 proc onFinishToBlob(response: Response; opaque: RootRef; success: bool) =
   let env = ToBlobEnv(opaque)
-  let ctx = move(env.ctx)
   let callback = move(env.callback)
   let this = env.this
+  let ctx = this.realm
   if not success:
     return
   let blob = response.onFinishBlob(env)
-  let jsBlob = trace(ctx.p.toJSNew(blob))
+  let jsBlob = trace(ctx.toJSNew(blob))
   if JS_IsException(jsBlob.vc):
     return
   let window = this.asNode.document.window
   #TODO invoke (with all the ceremony that entails)
-  let res = trace(ctx.p.call(callback, JS_UNDEFINED.vc, jsBlob.vc))
-  let rt = JS_GetRuntime(ctx.p)
+  let res = trace(ctx.call(callback, JS_UNDEFINED.vc, jsBlob.vc))
+  let rt = JS_GetRuntime(ctx)
   let inScript = rt.getOpaque().inScript
   if JS_IsException(res.vc):
     window.console.error(str("Exception in canvas toBlob:"),
-      ctx.p.getExceptionMsg())
+      ctx.getExceptionMsg())
   rt.cleanUpCallback(inScript)
 
 proc toBlob1(opaque: RootRef; response: Response) =
   let env = ToBlobEnv(opaque)
   let this = env.this
+  let ctx = this.realm
   if response == nil:
-    let ctx = move(env.ctx)
     let callback = move(env.callback)
     if not env.isPNG:
       # Redo as PNG.  (Yes, this is spec-mandated.)
-      ctx.p.toBlob(this, callback, str("image/png"))
+      ctx.toBlob(this, callback, str("image/png"))
     else: # the png encoder doesn't work...
-      let window = this.asNode.document.window
+      let window = ctx.getGlobal()
       window.console.error("missing/broken PNG encoder")
   else:
     response.onFinish = onFinishToBlob
-    let window = env.ctx.p.getGlobal()
+    let window = ctx.getGlobal()
     window.loader.blob(response, env)
 
 proc toBlob0(opaque: RootRef; response: Response) =
   let env = ToBlobEnv(opaque)
   if response == nil:
-    env.ctx = JSContextTraced(nil)
     return
   let this = env.this
-  let headers = newHeaders(hgRequest, @{
+  let ctx = this.realm
+  let headers = ctx.newHeaders(hgRequest, @{
     byteStr("Cha-Image-Dimensions"):
       initDimsHeader(this.bitmap.width, this.bitmap.height)
   })
-  let request = newRequest(
-    env.url,
-    httpMethod = hmPost,
-    headers = headers,
-    body = RequestBody(t: rbtOutput, outputId: response.outputId)
-  )
-  let window = this.asNode.document.window
-  window.corsFetch(request, toBlob1, env)
-  window.loader.close(response)
+  if headers != nil:
+    let request = ctx.newRequest(
+      env.url,
+      httpMethod = hmPost,
+      headers = headers,
+      body = RequestBody(t: rbtOutput, outputId: response.outputId)
+    )
+    if request != nil:
+      let window = ctx.getWindow()
+      window.corsFetch(request, toBlob1, env)
+      window.loader.close(response)
 
 jsClassDef(HTMLCanvasElement):
   jsextends HTMLElementDef
@@ -7391,10 +7402,12 @@ jsClassDef(HTMLCanvasElement):
       ":encode"))
     if url == nil:
       return
-    let headers = newHeaders(hgRequest, @{
+    let headers = ctx.newHeaders(hgRequest, @{
       byteStr("Cha-Image-Dimensions"):
         initDimsHeader(this.bitmap.width, this.bitmap.height)
     })
+    if headers == nil:
+      return
     if JS_IsNumber(qualityVal):
       # standard-compliant special case; it also means that we don't have to
       # propagate exceptions here (as nothing can throw one)
@@ -7404,20 +7417,21 @@ jsClassDef(HTMLCanvasElement):
         quality *= 99
         quality += 1
         headers.add(byteStr("Cha-Image-Quality"), dtoa(quality).asByteString)
-    let request = newRequest(
+    let request = ctx.newRequest(
       str("img-codec+x-cha-canvas:decode"),
       httpMethod = hmPost,
       body = RequestBody(t: rbtCache, cacheId: this.bitmap.cacheId),
       internal = true
     )
+    if request == nil:
+      return
     let env = ToBlobEnv(
-      ctx: ctx.dup(),
       callback: callback,
       isPNG: contentType == "image/png",
       this: this,
       url: url
     )
-    let window = this.asNode.document.window
+    let window = ctx.getWindow()
     window.corsFetch(request, toBlob0, env)
 
 # <details>
@@ -7739,20 +7753,19 @@ proc fetchClassicScript(element: HTMLScriptElement; url: URL;
   if not element.asElement.scriptingEnabled:
     element.markAsReady(ScriptResult(t: srtNull))
     return Response(nil)
-  let window = element.asNode.document.window
-  let request = createPotentialCORSRequest(url, rdScript, cors)
+  let ctx = element.realm
+  let window = ctx.getWindow()
+  let request = ctx.createPotentialCORSRequest(url, rdScript, cors)
   request.client = window.asRootRef
   return window.loader.doRequest(request)
 
-#TODO settings object
-proc fetchExternalModuleGraph(element: HTMLScriptElement; url: URL;
-    options: ScriptOptions; onComplete: OnCompleteProc) =
-  let window = element.asNode.document.window
+proc fetchExternalModuleGraph(element: HTMLScriptElement; ctx: JSContext;
+    url: URL; options: ScriptOptions; onComplete: OnCompleteProc) =
   if not element.asElement.scriptingEnabled:
     element.onComplete(ScriptResult(t: srtNull))
     return
-  window.importMapsAllowed = false
   element.fetchSingleModule(
+    ctx,
     url,
     rdScript,
     options,
@@ -7847,13 +7860,12 @@ proc fetchSingleModuleResponse(opaque: RootRef; response: Response) =
     response.onFinish = onFinishFetchModule
     env.window.loader.blob(response, env)
 
-#TODO settings object
-proc fetchSingleModule(element: HTMLScriptElement; url: URL;
+proc fetchSingleModule(element: HTMLScriptElement; ctx: JSContext; url: URL;
     destination: RequestDestination; options: ScriptOptions;
     referrer: URL; isTopLevel: bool; onComplete: OnCompleteProc) =
   let moduleType = mtJavascript
   #TODO moduleRequest
-  let window = element.asNode.document.window
+  let window = ctx.getWindow()
   let settings = window.settings
   let res = settings.moduleMap.get(url, moduleType)
   if res != nil:
@@ -7869,7 +7881,7 @@ proc fetchSingleModule(element: HTMLScriptElement; url: URL;
     rmCors
   #TODO client
   #TODO initiator type
-  let request = newRequest(
+  let request = ctx.newRequest(
     url,
     referrer = referrer,
     destination = destination,
@@ -8012,7 +8024,8 @@ proc prepare*(element: HTMLScriptElement; ctx: JSContext) =
     if element.scriptType == stClassic:
       response = element.fetchClassicScript(url, classicCORS, markAsReady)
     else: # stModule
-      element.fetchExternalModuleGraph(url, options, markAsReady)
+      element.fetchExternalModuleGraph(document.realm, url, options,
+        markAsReady)
   else:
     let baseURL = document.baseURL
     case element.scriptType
@@ -8222,8 +8235,7 @@ jsClassDef(HTMLTableElement):
       Opt[HTMLElement] {.jsfunc.} =
     let rows = this.asParentNode.getHTMLCollection(cnTableRows)
     if rows == nil:
-      JS_ThrowOutOfMemory(ctx)
-      return err()
+      return err() # OOM
     let nrows = rows.asCollection.getLength()
     if index < -1 or index > int64(nrows):
       JS_ThrowDOMException(ctx, "IndexSizeError", "index out of bounds")
@@ -8245,8 +8257,7 @@ jsClassDef(HTMLTableElement):
       Opt[void] {.jsfunc.} =
     let rows = this.asParentNode.getHTMLCollection(cnTableRows)
     if rows == nil:
-      JS_ThrowOutOfMemory(ctx)
-      return err()
+      return err() # OOM
     return ctx.deleteRow(rows, index)
 
 # <tbody>
@@ -8260,8 +8271,7 @@ jsClassDef(HTMLTableSectionElement):
       index: int32 = -1): Opt[HTMLElement] {.jsfunc.} =
     let rows = this.rows()
     if rows == nil:
-      JS_ThrowOutOfMemory(ctx)
-      return err()
+      return err() # OOM
     let nrows = rows.asCollection.getLength()
     if index < -1 or index > int64(nrows):
       JS_ThrowDOMException(ctx, "IndexSizeError", "index out of bounds")
@@ -8278,8 +8288,7 @@ jsClassDef(HTMLTableSectionElement):
       index: int32 = -1): Opt[void] {.jsfunc.} =
     let rows = this.rows()
     if rows == nil:
-      JS_ThrowOutOfMemory(ctx)
-      return err()
+      return err() # OOM
     return ctx.deleteRow(rows, index)
 
 # <tr>

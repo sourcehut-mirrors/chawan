@@ -293,11 +293,12 @@ proc fill*(ctx: JSContext; headers: Headers; init: HeadersInit): Opt[void] =
     ?ctx.append(headers, k, v)
   ok()
 
-proc newHeaders*(guard: HeaderGuard): Headers =
-  jsNew HeadersObj(guard: guard)
+proc newHeaders*(ctx: JSContext; guard: HeaderGuard): Headers =
+  ctx.jsNew HeadersObj(guard: guard)
 
-proc newHeaders*(guard: HeaderGuard; list: sink seq[HTTPHeader]): Headers =
-  let headers = newHeaders(guard)
+proc newHeaders*(ctx: JSContext; guard: HeaderGuard;
+    list: sink seq[HTTPHeader]): Headers =
+  let headers = ctx.newHeaders(guard)
   if headers != nil:
     headers.list = move(list)
     headers.sort()
@@ -445,7 +446,7 @@ proc parseRefresh*(s: Str; baseURL: URL): CheckRefreshResult =
 jsClassDef(Headers):
   proc newHeaders(ctx: JSContext; jsInit = JS_UNDEFINED.vc): Opt[Headers]
       {.jsctor.} =
-    let headers = newHeaders(hgNone)
+    let headers = ctx.newHeaders(hgNone)
     if headers != nil and not JS_IsUndefined(jsInit):
       var init: HeadersInit
       ?ctx.fromJS(jsInit, init)

@@ -168,12 +168,12 @@ proc toJS*(ctx: JSContext; x: TextResult): JSValue =
     return ctx.toJS(x.get)
   return JS_ThrowTypeError(ctx, "error reading response body")
 
-proc newResponse*(request: Request; stream: PosixStream; outputId: int):
-    Response =
-  let headers = newHeaders(hgResponse)
+proc newResponse*(ctx: JSContext; request: Request; stream: PosixStream;
+    outputId: int): Response =
+  let headers = ctx.newHeaders(hgResponse)
   if headers == nil:
     return Response(nil)
-  jsNew ResponseObj(
+  ctx.jsNew ResponseObj(
     url: if request != nil: request.url else: URL(nil),
     stream: stream,
     outputId: outputId,
@@ -258,7 +258,7 @@ proc onFinishBlob*(response: Response; opaque: BlobOpaque): Blob =
   var buf = opaque.takeBuf()
   let len = buf.len
   let p = movePtr(buf)
-  newBlob(p, len, response.getContentType(), deallocGrowbuf)
+  response.realm.newBlob(p, len, response.getContentType(), deallocGrowbuf)
 
 proc blob*(loader: FileLoader; response: Response; opaque: BlobOpaque) =
   if response.bodyUsed:
@@ -347,16 +347,16 @@ jsClassDef(Response):
   jsget Response, headers
 
   proc newResponse*(ctx: JSContext; body = JS_UNDEFINED.vc;
-      init = JS_UNDEFINED.vc): Opt[Response] {.jsctor.} =
+      init = JS_UNDEFINED.vc): Response {.jsctor.} =
     if not JS_IsUndefined(body) or not JS_IsUndefined(init):
       #TODO
       JS_ThrowInternalError(ctx, "Response constructor with body or init")
-      return err()
-    return ok(newResponse(Request(nil), nil, -1))
+      return Response(nil)
+    return ctx.newResponse(Request(nil), nil, -1)
 
   proc makeNetworkError*(ctx: JSContext): Response {.jsstfunc: "error".} =
     #TODO use "create" function
-    let headers = newHeaders(hgImmutable)
+    let headers = ctx.newHeaders(hgImmutable)
     if headers == nil:
       return Response(nil)
     ctx.jsNew ResponseObj(
@@ -401,8 +401,9 @@ proc getRedirect*(response: Response; request: Request): Request =
       if status == 303 and request.httpMethod notin {hmGet, hmHead} or
           status == 301 or
           status == 302 and request.httpMethod == hmPost:
-        return newRequest(url, hmGet)
-      return newRequest(url, request.httpMethod, body = request.body)
+        return response.realm.newRequest(url, hmGet)
+      return response.realm.newRequest(url, request.httpMethod,
+        body = request.body)
   return Request(nil)
 
 # Sometimes, we can return a value even after the loader crashed.
@@ -640,7 +641,8 @@ proc onConnected(loader: FileLoader; connectData: ConnectData) =
         loader.unset(connectData)
         finish(opaque, Response(nil))
     of cdsBeforeStatus:
-      let response = newResponse(request, stream, connectData.outputId)
+      let response = request.realm.newResponse(request, stream,
+        connectData.outputId)
       # packet 2
       r.assert(r.sread(response.status))
       r.assert(r.sreadList(response.headers))
@@ -702,7 +704,7 @@ proc onError*(loader: FileLoader; fd: int): bool =
 # Note: this blocks until headers are received.
 proc doRequest*(loader: FileLoader; request: Request): Response =
   let stream = loader.startRequest(request)
-  let response = newResponse(request, nil, -1)
+  let response = request.realm.newResponse(request, nil, -1)
   var r: PacketReader
   if stream != nil and stream.initPacketReader(r):
     var res: int
@@ -811,12 +813,12 @@ proc addPipe*(loader: FileLoader; id: Str): PosixStream =
     return newPosixStream(fd)
   return nil
 
-proc doPipeRequest*(loader: FileLoader; id: Str):
+proc doPipeRequest*(loader: FileLoader; ctx: JSContext; id: Str):
     tuple[ps: PosixStream; response: Response] =
   let ps = loader.addPipe(id)
   if ps == nil:
     return (nil, Response(nil))
-  let request = newRequest(initStrM("stream:", id))
+  let request = ctx.newRequest(initStrM("stream:", id))
   let response = loader.doRequest(request)
   if response.stream == nil:
     ps.sclose()

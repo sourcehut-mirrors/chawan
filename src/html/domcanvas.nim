@@ -88,16 +88,17 @@ proc resetState(state: var DrawingState) =
 
 proc create2DContext*(loader: FileLoader; target: EventTarget;
     bitmap: NetworkBitmap; options: JSValueConst): CanvasRenderingContext2D =
+  let ctx = target.realm
   let imageId = bitmap.imageId
-  let (ps, ctlres) = loader.doPipeRequest(initStrM("canvas-ctl-", imageId))
+  let (ps, ctlres) = loader.doPipeRequest(ctx, initStrM("canvas-ctl-", imageId))
   if ps == nil:
     return CanvasRenderingContext2D(nil)
   let cacheId = loader.addCacheFile(ctlres.outputId)
   bitmap.cacheId = cacheId
-  let request = newRequest(
+  let request = ctx.newRequest(
     str("img-codec+x-cha-canvas:decode"),
     httpMethod = hmPost,
-    headers = newHeaders(hgRequest, @{
+    headers = ctx.newHeaders(hgRequest, @{
       byteStr("Cha-Image-Info-Only"): byteStr("1")
     }),
     body = RequestBody(t: rbtOutput, outputId: ctlres.outputId),
@@ -114,7 +115,7 @@ proc create2DContext*(loader: FileLoader; target: EventTarget;
     w.swrite(pcSetDimensions)
     w.swrite(bitmap.width)
     w.swrite(bitmap.height)
-  let ctx2d = target.realm.jsNew CanvasRenderingContext2DObj(
+  let ctx2d = ctx.jsNew CanvasRenderingContext2DObj(
     bitmap: bitmap,
     canvas: target,
     ps: ps,

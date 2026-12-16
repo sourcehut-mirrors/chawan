@@ -173,7 +173,7 @@ type
     case t*: ClickResultType
     of crtNone: discard
     of crtOpen:
-      open*: Request
+      open*: ref RawRequest
       contentType*: Str
     of crtReadArea, crtReadText, crtReadPassword, crtReadFile:
       prompt*: Str
@@ -677,18 +677,16 @@ const ClickResultReadLine* = {crtReadText, crtReadPassword, crtReadFile}
 proc initClickResult*(): ClickResult =
   ClickResult(t: crtNone)
 
+proc initClickResult(open: RawRequest; contentType = str("")): ClickResult =
+  let open2 = (ref RawRequest)()
+  open2[] = open
+  ClickResult(t: crtOpen, open: open2, contentType: contentType)
+
 proc initClickResult*(open: Request; contentType = str("")): ClickResult =
   if open != nil:
-    ClickResult(t: crtOpen, open: open, contentType: contentType)
+    initClickResult(open.toRaw(), contentType)
   else:
     initClickResult()
-
-proc initClickResult*(open: RawRequest; contentType = str("")): ClickResult =
-  ClickResult(
-    t: crtOpen,
-    open: newRequest(open),
-    contentType: contentType
-  )
 
 proc initClickResult*(options: seq[SelectOption]; selected: int):
     ClickResult =
@@ -727,7 +725,7 @@ proc swrite*(w: var PacketWriter; x: ClickResult) =
   case x.t
   of crtNone: discard
   of crtOpen:
-    w.swrite(x.open)
+    w.swrite(x.open[])
     w.swrite(x.contentType)
   of crtReadArea, crtReadText, crtReadPassword, crtReadFile:
     w.swrite(x.prompt)
@@ -744,7 +742,10 @@ proc toJS(ctx: JSContext; x: ClickResult): JSValue =
   case x.t
   of crtNone: discard
   of crtOpen:
-    ?ctx.definePropertyConvert(obj, jstOpen, x.open)
+    let open = ctx.newRequest(x.open[])
+    if open == nil:
+      return JS_EXCEPTION
+    ?ctx.definePropertyConvert(obj, jstOpen, open)
     ?ctx.definePropertyConvert(obj, jstContentType, x.contentType)
   of crtSelect:
     ?ctx.definePropertyConvert(obj, jstSelected, x.selected)
@@ -1614,7 +1615,7 @@ jsClassPublicDef(BufferInterface):
       y2: y2
     )
     if highlight == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION
     iface.highlights.add(highlight)
     iface.queueDraw()
     return JS_UNDEFINED

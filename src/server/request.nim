@@ -440,11 +440,13 @@ proc unsetReferrer*(this: Request) =
   this.flags.excl(rqfReferrer)
   this.headers.removeAll(byteStr("Referer"))
 
-proc newRequest*(url: URL; httpMethod = hmGet; headers = newHeaders(hgRequest);
-    body = RequestBody(); hasReferrer = true; referrer = URL(nil);
-    tocache = false; credentials = cmSameOrigin; internal = false;
-    urlCredentials = false; destination = rdNone; mode = rmNoCors;
+proc newRequest*(ctx: JSContext; url: URL; httpMethod = hmGet;
+    headers = Headers(nil); body = RequestBody();
+    hasReferrer = true; referrer = URL(nil); tocache = false;
+    credentials = cmSameOrigin; internal = false; urlCredentials = false;
+    destination = rdNone; mode = rmNoCors;
     window = RequestWindow(t: rwtNoWindow)): Request =
+  let headers = if headers != nil: headers else: ctx.newHeaders(hgRequest)
   chaAssert url != nil
   if referrer != nil:
     headers[byteStr("Referer")] = referrer.toStr().asByteString
@@ -457,7 +459,7 @@ proc newRequest*(url: URL; httpMethod = hmGet; headers = newHeaders(hgRequest);
     flags.incl(rqfReferrer)
   if internal:
     flags.incl(rqfInternal)
-  return jsNew RequestObj(
+  ctx.jsNew RequestObj(
     url: url,
     httpMethod: httpMethod,
     headers: headers,
@@ -468,19 +470,32 @@ proc newRequest*(url: URL; httpMethod = hmGet; headers = newHeaders(hgRequest);
     mode: mode
   )
 
-proc newRequest*(raw: RawRequest): Request =
-  return newRequest(raw.url, raw.httpMethod, newHeaders(hgRequest, raw.headers),
-    raw.body, tocache = raw.tocache, credentials = raw.credentials,
-    internal = raw.internal, urlCredentials = raw.urlCredentials)
+proc newRequest*(ctx: JSContext; raw: RawRequest): Request =
+  ctx.newRequest(raw.url, raw.httpMethod,
+    ctx.newHeaders(hgRequest, raw.headers), raw.body, tocache = raw.tocache,
+    credentials = raw.credentials, internal = raw.internal,
+    urlCredentials = raw.urlCredentials)
 
-proc newRequest*(s: Str; httpMethod = hmGet; headers = newHeaders(hgRequest);
-    body = RequestBody(); hasReferrer = true; referrer = URL(nil);
-    tocache = false; credentials = cmSameOrigin; internal = false): Request =
-  return newRequest(parseURL0(s), httpMethod, headers, body, hasReferrer,
+proc toRaw*(request: Request): RawRequest =
+  RawRequest(
+    url: request.url,
+    headers: request.headers.toList(),
+    body: request.body,
+    httpMethod: request.httpMethod,
+    flags: request.flags,
+    credentials: request.credentials
+  )
+
+proc newRequest*(ctx: JSContext; s: Str; httpMethod = hmGet;
+    headers = Headers(nil); body = RequestBody(); hasReferrer = true;
+    referrer = URL(nil); tocache = false; credentials = cmSameOrigin;
+    internal = false): Request =
+  ctx.newRequest(parseURL0(s), httpMethod, headers, body, hasReferrer,
     referrer, tocache, credentials, internal)
 
-proc createPotentialCORSRequest*(url: URL; destination: RequestDestination;
-    cors: CORSAttribute; fallbackFlag = false): Request =
+proc createPotentialCORSRequest*(ctx: JSContext; url: URL;
+    destination: RequestDestination; cors: CORSAttribute;
+    fallbackFlag = false): Request =
   var mode = if cors == caNoCors:
     rmNoCors
   else:
@@ -488,7 +503,7 @@ proc createPotentialCORSRequest*(url: URL; destination: RequestDestination;
   if fallbackFlag and mode == rmNoCors:
     mode = rmSameOrigin
   let credentials = if cors == caAnonymous: cmSameOrigin else: cmInclude
-  return newRequest(url, credentials = credentials, destination = destination, mode = mode)
+  ctx.newRequest(url, credentials = credentials, destination = destination, mode = mode)
 
 type
   BodyInitType = enum
@@ -600,7 +615,7 @@ jsClassDef(Request):
       jsInit = JS_UNDEFINED.vc): Opt[Request] {.jsctor.} =
     var init: RequestInit
     ?ctx.fromJS(jsInit, init)
-    var headers = newHeaders(hgRequest)
+    var headers = ctx.newHeaders(hgRequest)
     var window = RequestWindow(t: rwtClient)
     var body = RequestBody()
     var credentials = cmSameOrigin
@@ -683,7 +698,7 @@ jsClassDef(Request):
       headers.addIfNotFound(byteStr("Content-Type"), contentType.asByteString)
     if mode == rmNoCors:
       headers.guard = hgRequestNoCors
-    ok(newRequest(
+    ok(ctx.newRequest(
       url,
       httpMethod,
       headers,

@@ -202,10 +202,7 @@ proc toJSRef(ctx: JSContext; p: pointer): JSValue =
 
 proc toJSRefNew(ctx: JSContext; p: pointer; ctor: JSValueConst): JSValue =
   if p == nil:
-    #TODO throwing the exception from JS_NewForeignObject would be cleaner,
-    # but then we'd have to propagate the exception to the calling context
-    # somehow...
-    return JS_ThrowOutOfMemory(ctx)
+    return JS_EXCEPTION # OOM
   ctx.toJSRef0(p, ctor)
 
 proc toJS*[T](ctx: JSContext; obj: sink JSRef[T]): JSValue =

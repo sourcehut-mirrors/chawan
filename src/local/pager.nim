@@ -335,7 +335,7 @@ proc newPager*(config: Config; forkserver: ForkServer; ctx: JSContext;
     return Pager(nil)
   pager.handleInput = traceCallback(handleInput)
   pager.showConsole = traceCallback(showConsole)
-  let request = newRequest(str("x-cha-cookie:stream"), internal = true)
+  let request = ctx.newRequest(str("x-cha-cookie:stream"), internal = true)
   let cookieStreamOpaque = CookieStreamOpaque(pager: pager)
   pager.loader.fetch(request, initCookieStream, cookieStreamOpaque)
   block history:
@@ -729,7 +729,7 @@ proc loadCachedImage2(env: CachedImageEnv; response: Response) =
   if cachedImage.state == cisCanceled:
     loader.removeCachedItem(cacheId)
     return
-  let headers = newHeaders(hgRequest, @{
+  let headers = response.realm.newHeaders(hgRequest, @{
     byteStr("Cha-Image-Dimensions"):
       initDimsHeader(cachedImage.width, cachedImage.height)
   })
@@ -748,7 +748,7 @@ proc loadCachedImage2(env: CachedImageEnv; response: Response) =
     url = parseURL0("img-codec+png:encode")
   of imNone:
     chaAssert false
-  let request = newRequest(
+  let request = response.realm.newRequest(
     url,
     httpMethod = hmPost,
     headers = headers,
@@ -784,12 +784,12 @@ proc loadCachedImage0(opaque: RootRef; response: Response) =
     return
   # resize
   # use a temp file, so that img-resize can mmap its output
-  let headers = newHeaders(hgRequest, @{
+  let headers = response.realm.newHeaders(hgRequest, @{
     byteStr("Cha-Image-Dimensions"): initDimsHeader(bmp.width, bmp.height),
     byteStr("Cha-Image-Target-Dimensions"):
       initDimsHeader(cachedImage.width, cachedImage.height)
   })
-  let request = newRequest(
+  let request = response.realm.newRequest(
     str("cgi-bin:resize"),
     httpMethod = hmPost,
     headers = headers,
@@ -816,7 +816,7 @@ proc loadCachedImage(pager: Pager; iface: BufferInterface; bmp: NetworkBitmap;
       iface.process):
     pager.alert(str("Error: received incorrect cache ID from buffer"))
     return
-  let request = newRequest(
+  let request = pager.realm.newRequest(
     initStrM("img-codec+", bmp.contentType.after('/'), ":decode"),
     httpMethod = hmPost,
     body = RequestBody(t: rbtCache, cacheId: bmp.cacheId),
@@ -1264,7 +1264,7 @@ proc addConsoleFile(pager: Pager): Opt[ChaFile] =
     return err()
   ps.setCloseOnExec()
   let file = ?ps.fdopen("w")
-  let response = pager.loader.doRequest(newRequest(url))
+  let response = pager.loader.doRequest(pager.realm.newRequest(url))
   if response.stream == nil:
     discard file.close()
     return err()
@@ -1572,7 +1572,7 @@ proc runMailcap(pager: Pager; init: BufferInit; entry: MailcapEntry):
       init.shortContentType = str("text/x-ansi")
     let url = parseURL0(initStrM("stream:", pid))
     pager.loader.passFd(url.pathname, pins.fd)
-    let response = pager.loader.doRequest(newRequest(url))
+    let response = pager.loader.doRequest(pager.realm.newRequest(url))
     if mfNeedsstyle in entry.flags or isansi:
       # ansi always needs styles
       init.config.styling = true
@@ -1635,7 +1635,7 @@ proc runBrowsecap(pager: Pager; init: BufferInit; entry: MailcapEntry):
       init.shortContentType = str("text/x-ansi")
     let url = parseURL0(initStrM("stream:", pid))
     pager.loader.passFd(url.pathname, pins.fd)
-    let response = pager.loader.doRequest(newRequest(url))
+    let response = pager.loader.doRequest(pager.realm.newRequest(url))
     if mfNeedsstyle in entry.flags or isansi:
       # ansi always needs styles
       init.config.styling = true
@@ -1727,7 +1727,7 @@ proc handleRead(pager: Pager; ctx: JSContext; data: BufferInitData): JSValue =
               url, dummy, shellQuote = false, uriparams = true)
             let url2 = parseURL0(cmd)
             if url2 != nil:
-              let redirect = newRequest(url2, init.request.httpMethod,
+              let redirect = ctx.newRequest(url2, init.request.httpMethod,
                 body = init.request.body)
               let arg0 = ?trace(ctx.toJS(redirect))
               return ctx.connected(init, bcrRedirect, arg0.vc, force = true)
@@ -1738,7 +1738,7 @@ proc handleRead(pager: Pager; ctx: JSContext; data: BufferInitData): JSValue =
             if init.ostream != nil:
               if pager.runBrowsecap(init, entry).isErr:
                 return ctx.jsQuit(pager, 1)
-              let response = newResponse(init.request, nil, -1)
+              let response = ctx.newResponse(init.request, nil, -1)
               init.applyResponse(response, pager.mimeTypes)
               return ctx.connected2(pager, init)
             else:
@@ -1750,7 +1750,7 @@ proc handleRead(pager: Pager; ctx: JSContext; data: BufferInitData): JSValue =
   of cdsBeforeStatus:
     pager.loader.unregister(data)
     let stream = move(init.stream)
-    let response = newResponse(init.request, stream, init.istreamOutputId)
+    let response = ctx.newResponse(init.request, stream, init.istreamOutputId)
     stream.withPacketReaderFire r:
       r.assert(r.sread(response.status))
       r.assert(r.sreadList(response.headers))
@@ -2181,7 +2181,7 @@ jsClassDef(Pager):
     let lineEdit = readLine(ctx, prompt, current, pager.attrs.width, hide,
       hist, pager.luctx, update, resolve)
     if lineEdit == nil:
-      return JS_ThrowOutOfMemory(ctx)
+      return JS_EXCEPTION # OOM
     pager.lineEdit = lineEdit
     res.toJSValue()
 
@@ -2378,7 +2378,7 @@ jsClassDef(Pager):
     return pager.initBuffer(
       init.config,
       init.loaderConfig,
-      newRequest(initStrM("cache:", init.cacheId)),
+      pager.realm.newRequest(initStrM("cache:", init.cacheId)),
       init.url,
       contentType,
       filterCmd,
@@ -2531,7 +2531,7 @@ jsClassDef(Pager):
         var s: Str
         ?ctx.fromJS(v, s)
         url = ?ctx.newURL(s)
-      request = newRequest(url)
+      request = pager.realm.newRequest(url)
     var loaderConfig: LoaderClientConfig
     var bufferConfig: BufferConfig
     var filterCmd: Str
@@ -2758,7 +2758,7 @@ jsClassDef(Pager):
         w.sendFd(ostream.fd)
       let iface = pager.addInterface(init, stream, newProcessHandle(pid))
       if iface == nil:
-        return JS_ThrowOutOfMemory(ctx)
+        return JS_EXCEPTION # OOM
       arg0 = trace(ctx.toJS(iface))
       bcrConnected
     ctx.connected(init, cres, arg0.vc)

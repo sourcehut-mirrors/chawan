@@ -125,14 +125,12 @@ proc jsNew0(p: ptr pointer; class: JSClassID; size: csize_t) =
   chaDebugAssert class != JS_INVALID_CLASS_ID
   p[] = JS_NewForeignObjectRT(globalRuntime, class, size)
 
-template jsNewOf[T](x: T; classid: JSClassID): JSRef[T] =
-  ## Create a new JSForeignObject with a specific classid.  Useful if you
-  ## want to instantiate a fake subclass.
-  # Can't noinit, because p can be hoisted up by Nim's asinine codegen.
-  # Simply assigning to a pointer doesn't work either as that would result
-  # in a dup at the end (i.e., once we cast to JSRef).
+template jsNew*[T](x: T): JSRef[T] =
+  ## Like jsNew, but does not take a context.  toJS will set the [[Realm]]
+  ## field to the invoking procedure's context instead.
+  mixin getClassID
   var r: JSRef[T]
-  jsNew0(cast[ptr pointer](addr r), classid, csize_t(sizeof(T)))
+  jsNew0(cast[ptr pointer](addr r), getClassID(JSRef[T]), csize_t(sizeof(T)))
   if r != nil:
     # Assign x to a temporary, copy it to the pointer, then inhibit its
     # destruction.  Effectively this is the same as storing it there,
@@ -143,12 +141,6 @@ template jsNewOf[T](x: T; classid: JSClassID): JSRef[T] =
     {.cast(raises: []).}:
       wasMoved(y)
   r
-
-template jsNew*[T](x: T): JSRef[T] =
-  ## Like jsNew, but does not take a context.  toJS will set the [[Realm]]
-  ## field to the invoking procedure's context instead.
-  mixin getClassID
-  jsNewOf(x, getClassID(JSRef[T]))
 
 template `==`*[T](t: typeof(nil); t2: JSRef[T]): bool =
   dotGet(ptr T, t2) == nil
