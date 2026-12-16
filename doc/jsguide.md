@@ -43,8 +43,8 @@ Constructing such an object is performed using the `jsNew` template:
 
 ```nim
 jsClassDef(MyClass): # see below for jsClassDef
-  proc newMyClass(): MyClass {.jsctor.} =
-    let obj = jsNew MyClassObj(
+  proc newMyClass(ctx: JSContext): MyClass {.jsctor.} =
+    let obj = ctx.jsNew MyClassObj(
       someField: 1234
     )
     if obj != nil: # obj may be nil
@@ -320,16 +320,20 @@ instances of the interface, not on the interface (i.e. object prototype)
 as a non-configurable property.  Even more concretely, this means that the
 function (or getter) cannot be changed by JavaScript code.
 
-### jsgetownprop, jsgetprop, jssetprop, jsdelprop, jshasprop, jspropnames: magic functions
+### jsgetownprop, jsgetownpropall, jsgetprop, jssetprop, jsdelprop, jshasprop, jspropnames: magic functions
 
-`.jsgetownprop`, `.jsgetprop`, `.jssetprop`, `.jsdelprop`, `.jshasprop` and
-`.jspropnames` generate bindings for magic functions.  These are mainly
-useful for collections, where you want to provide custom behavior for
-property accesses.
+`.jsgetownprop`, `.jsgetownpropall`, `.jsgetprop`, `.jssetprop`,
+`.jsdelprop`, `.jshasprop` and `.jspropnames` generate bindings for magic
+functions.  These are mainly useful for collections, where you want to
+provide custom behavior for property accesses.
 
 In general, you'll only need `.jsgetownprop` and `jspropnames`, all others
 are optimizations.  Sometimes we use `.jssetprop` too but I'm not sure
 if it's correct...
+
+On interfaces with the WebIDL
+[`[LegacyOverrideBuiltIns]`](https://webidl.spec.whatwg.org/#LegacyUnforgeable)
+attribute, use `.jsgetownpropall`.
 
 ### jsfin: object finalizers
 
