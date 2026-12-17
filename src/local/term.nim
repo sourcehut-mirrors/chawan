@@ -932,10 +932,18 @@ proc parseCSINum(term: Terminal; c: char): EscParseChunkResult =
   var changed = eprNone
   case c
   of '~': # bracketed paste
-    if term.eparser.nums.len == 1 and term.eparser.nums[0] == 200:
-      term.eparser.state = esBracketed
-      term.eparser.nums.setLen(0)
-      return eprNone
+    if term.eparser.nums.len == 1:
+      let num = term.eparser.nums[0]
+      if num == 200:
+        term.eparser.state = esBracketed
+        term.eparser.nums.setLen(0)
+        return eprNone
+      if num == 1 or num == 4: # home
+        term.eparser.nums.setLen(0)
+        term.eparser.backtrackStack.add(if num == 1: 'H' else: 'F')
+        term.eparser.backtrackStack.add("[\e")
+        term.eparser.state = esBacktrack
+        return eprNone
     # may be pageUp/pageDown; try to backtrack
     term.eparser.backtrack(c)
     return eprNone

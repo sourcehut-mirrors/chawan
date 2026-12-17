@@ -1072,6 +1072,7 @@ proc parseKeyComb*(key: openArray[char]; warnings: var seq[Str]): Str =
           if n > 0:
             realk.addM("1;", n)
           case key
+          of ckPageUp, ckPageDown: realk &= '~'
           of ckLeft: realk &= 'D'
           of ckDown: realk &= 'B'
           of ckUp: realk &= 'A'
@@ -2243,11 +2244,9 @@ C-n cursorDown
 C-p cursorUp
 0 cursorLineBegin
 Home cursorLineBegin
-M-[1~ cursorLineBegin
 ^ cursorLineTextStart
 $ cursorLineEnd
 End cursorLineEnd
-M-[4~ cursorLineEnd
 b cursorViWordBegin
 e cursorViWordEnd
 w cursorNextViWord
@@ -2383,10 +2382,8 @@ M-d line.killWord
 C-Delete line.killWord
 C-a line.begin
 Home line.begin
-M-[1~ line.begin
 C-e line.end
 End line.end
-M-[4~ line.end
 C-v line.escape
 C-p line.prevHist
 C-n line.nextHist
