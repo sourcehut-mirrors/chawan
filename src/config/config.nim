@@ -1041,6 +1041,7 @@ proc parseKeyComb*(key: openArray[char]; warnings: var seq[string]): string =
           if n > 0:
             realk &= "1;" & $n
           case key
+          of ckPageDown, ckPageUp: realk &= '~'
           of ckLeft: realk &= 'D'
           of ckDown: realk &= 'B'
           of ckUp: realk &= 'A'
