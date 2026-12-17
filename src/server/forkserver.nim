@@ -200,7 +200,6 @@ proc forkBuffer(ctx: var ForkServerContext; r: var PacketReader;
     launchBuffer(rt, config, url, attrs, ishtml, charsetStack, loaderStream,
       pstream, istream, pid, cacheId, contentType, linkHintChars, schemes,
       history)
-  history.clear()
   discard close(fd)
   return pid
 

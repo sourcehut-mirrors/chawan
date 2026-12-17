@@ -33,7 +33,7 @@ type
     # "weight" to each entry that counts how many origins it has been
     # accessed from.  When the entry gets shifted out, we just drop the
     # last origin (and if there are no more, the entry itself too).
-    prev*: HistoryEntry
+    prev* {.cursor.}: HistoryEntry
     next*: HistoryEntry
 
 iterator items*(hist: History): HistoryEntry =
@@ -73,9 +73,10 @@ proc shrink(hist: History) =
   let maxLen = hist.maxLen * 2
   while hist.map.load > maxLen:
     hist.map.del(hist.first)
-    if hist.first.next != nil:
-      hist.first.next.prev = nil
-    hist.first = hist.first.next
+    let next = move(hist.first.next)
+    if next != nil:
+      next.prev = nil
+    hist.first = next
     if hist.first == nil:
       hist.last = nil
 
@@ -84,15 +85,17 @@ proc add(hist: History; entry: sink HistoryEntry; merge: bool) =
   if merge and old != nil:
     return
   if old != nil:
-    if hist.first == old:
-      hist.first = old.next
-    if hist.last == old:
-      hist.last = old.prev
+    let next = move(old.next)
     let prev = old.prev
+    old.prev = nil
+    if hist.first == old:
+      hist.first = next
+    if hist.last == old:
+      hist.last = prev
     if prev != nil:
-      prev.next = old.next
-    if old.next != nil:
-      old.next.prev = prev
+      prev.next = next
+    if next != nil:
+      next.prev = prev
   if hist.first == nil:
     hist.first = entry
   else:
@@ -125,14 +128,6 @@ proc contains*(hist: History; s: Str): bool =
 
 proc len*(hist: History): int =
   hist.map.load
-
-proc clear*(hist: History) =
-  var it = move(hist.first)
-  hist.last = nil
-  while it != nil:
-    let next = move(it.next)
-    it.prev = nil
-    it = next
 
 # Consumes `ps'.
 # If the history file's mtime is less than otime, it won't be parsed.
