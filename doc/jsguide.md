@@ -514,8 +514,8 @@ the first parameter of such functions to a `JSContext` type; this passes
 the current JSContext on to the bound function.  See
 [above](#jsfunc-jsstfunc-functions) for details.
 
-Warning: a footgun exists when calling `JSValue`s stored in an object.
-E.g.,
+Warning: a footgun exists when `JS_Call`ing `JSValue`s stored in an
+object.  E.g.,
 
 ```nim
 type
@@ -532,7 +532,8 @@ proc invoke(ctx: JSContext; listener: EventListener; event: Event): JSValue =
     JS_FreeValue(ctx, jsTarget)
     return jsEvent
   # horrible bug!
-  let ret = ctx.call(listener.callback, jsTarget, jsEvent)
+  let argv = [jsTarget, jsEvent]
+  let ret = JS_Call(ctx, listener.callback, argv.toJSValueConstArray(), 2)
   JS_FreeValue(ctx, jsTarget)
   JS_FreeValue(ctx, jsEvent)
 ```

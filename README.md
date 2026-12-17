@@ -49,7 +49,7 @@ Known stable packages are:
 
 * Alpine Linux: <https://pkgs.alpinelinux.org/packages?name=chawan>
 * Arch Linux: <https://archlinux.org/packages/extra/x86_64/chawan/>
-* Debian (testing): <https://packages.debian.org/chawan>
+* Debian: <https://packages.debian.org/chawan>
 * FreeBSD: <https://www.freshports.org/www/chawan/>
 * Gentoo (::guru overlay): <https://codeberg.org/gentoo/guru/src/branch/master/www-client/chawan>
 * Guix: <https://packages.guix.gnu.org/packages/chawan/>
