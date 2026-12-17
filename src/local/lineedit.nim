@@ -200,6 +200,9 @@ proc generateOutput*(edit: LineEdit; hlcolor: CellColor;
     inc x
 
 proc resolve(ctx: JSContext; edit: LineEdit; val: JSValue): JSValue =
+  if edit.resolve == nil:
+    JS_FreeValue(ctx, val)
+    return JS_ThrowTypeError(ctx, "cannot resolve twice")
   let resolve = move(edit.resolve)
   return ctx.callSink(resolve, JS_UNDEFINED.vc, val)
 
