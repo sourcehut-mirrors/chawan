@@ -436,10 +436,13 @@ proc runJSJobs(pager: Pager; ctx: JSContext): Opt[void] =
 
 proc evalAction(pager: Pager; ctx: JSContext; arg0: int32;
     oval: var JSValueTraced): JSValue =
+  let rt = JS_GetRuntime(ctx)
   var val = oval
   if not JS_IsFunction(ctx, val): # yes, this looks weird, but it's correct
     pager.term.catchSigint()
+    let inScript = rt.getOpaque().inScript
     val = ctx.evalFunction(val.toJSValue())
+    rt.cleanUpCallback(inScript)
     pager.term.respectSigint()
     if JS_IsFunction(ctx, val):
       # optimization: skip this eval on the next call.
@@ -448,10 +451,12 @@ proc evalAction(pager: Pager; ctx: JSContext; arg0: int32;
   if JS_IsFunction(ctx, val):
     let fun = traceCallback(val.toJSValue())
     pager.term.catchSigint()
+    let inScript = rt.getOpaque().inScript
     val = if arg0 != 0:
       trace(ctx.call(fun, JS_UNDEFINED.vc, ctx.toJSConst(arg0)))
     else: # no precnum
       trace(ctx.call(fun, JS_UNDEFINED.vc))
+    rt.cleanUpCallback(inScript)
     pager.term.respectSigint()
   val.toJSValue()
 
