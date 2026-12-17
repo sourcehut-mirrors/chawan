@@ -616,6 +616,9 @@ proc `==`(a: DOMTokenArray; b: typeof(nil)): bool {.borrow.}
 
 proc `=destroy`*(this: var DOMTokenArray) =
   if this != nil:
+    let p = cast[ptr DOMTokenArrayBuffer](this)
+    for u in 0 ..< p.len:
+      `=destroy`(p.toks[u])
     dealloc(cast[pointer](this))
 
 proc `=dup`*(this: DOMTokenArray): DOMTokenArray {.noinit.} =
