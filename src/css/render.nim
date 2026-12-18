@@ -435,7 +435,7 @@ proc renderInline(grid: var FlexibleGrid; state: var RenderState;
   else: # InlineNewLineBox does not have children, so we handle it here
     # only check position here to avoid skipping leaves that use our
     # computed values
-    if ibox.positioned and not pass2:
+    if ibox.stackState != cbssNone and not pass2:
       return
     for child in ibox.children:
       if child of InlineBox:
@@ -569,7 +569,7 @@ proc paintBorder(grid: var FlexibleGrid; state: var RenderState;
 
 proc renderBlock(grid: var FlexibleGrid; state: var RenderState;
     box: BlockBox; offset: Offset; pass2 = false) =
-  if box.positioned and not pass2:
+  if box.stackState != cbssNone and not pass2:
     return
   let offset = offset + box.state.offset
   if not pass2:
@@ -621,8 +621,9 @@ proc resolveBlockOffset(box: CSSBox; state: RenderState): Offset =
   # We brute-force our way out of the problem by resolving the parent box's
   # position here.
   var dims: set[DimensionType] = {}
-  let absolute = box.positioned and box.computed{"position"} == PositionAbsolute
-  let absoluteOrFixed = box.positioned and
+  let absolute = box.stackState == cbssPositioned and
+    box.computed{"position"} == PositionAbsolute
+  let absoluteOrFixed = box.stackState == cbssPositioned and
     box.computed{"position"} in PositionAbsoluteFixed
   if absoluteOrFixed:
     if not box.computed{"left"}.auto or not box.computed{"right"}.auto:
@@ -636,12 +637,12 @@ proc resolveBlockOffset(box: CSSBox; state: RenderState): Offset =
   var parent: CSSBox = nil
   var offset = Offset0
   while it != nil:
-    if absolute and it.positioned and absAncestor == nil:
+    if absolute and it.stackState == cbssPositioned and absAncestor == nil:
       absAncestor = it # record first absolute ancestor
     if it of BlockBox:
       let it = BlockBox(it)
       if clipAncestor == nil and
-          (not absolute or it.positioned or it.parent == nil):
+          (not absolute or it.stackState == cbssPositioned or it.parent == nil):
         clipAncestor = it
       if it.render.rendered and (not absolute or absAncestor != nil):
         offset = it.render.offset

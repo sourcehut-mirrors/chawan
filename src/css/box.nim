@@ -160,6 +160,9 @@ type
   CSSBoxType* = enum
     cbtElement, cbtAnonymous, cbtText
 
+  CSSBoxStackState* = enum
+    cbssNone, cbssStack, cbssPositioned
+
   CSSBox* = ref object of RootObj
     parent* {.cursor.}: CSSBox #TODO can we move this to the DOM?
     firstChild*: CSSBox
@@ -168,7 +171,8 @@ type
     pseudo*: PseudoElement
     t*: CSSBoxType
     keepLayout*: bool
-    positioned*: bool # set if we participate in positioned layout
+    stackState*: CSSBoxStackState # whether we participate in positioned layout
+                                  # or have an associated stack item
     render*: BoxRenderState # render output
     computed*: CSSValues
     elementRef*: JSWeakRef[ElementObj]
@@ -382,7 +386,7 @@ when defined(debug):
   import html/catom
 
   proc `$`*(box: CSSBox; pass2 = true): string =
-    if box.positioned and not pass2:
+    if box.stackState != cbssNone and not pass2:
       return ""
     var buf = initGrowbuf('<')
     let name = if box.computed{"display"} != DisplayInline:

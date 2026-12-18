@@ -747,8 +747,7 @@ proc buildOuterBox(ctx: TreeContext; cached: CSSBox; styledNode: StyledNode;
       if not index.auto:
         ctx.stackItem = stackItem
     elif frame.computed{"float"} != FloatNone or
-        display in
-          DisplayInlineBlockLike - {DisplayInlineFlex, DisplayInlineGrid}:
+        display in {DisplayInlineBlock, DisplayInlineTable}:
       # these don't really create a new stacking context, but you have to
       # treat them "as if" they did.  (effectively it's the same as the
       # auto index case)
@@ -759,7 +758,13 @@ proc buildOuterBox(ctx: TreeContext; cached: CSSBox; styledNode: StyledNode;
     box.element.box = box
   ctx.resetCounters(styledNode.element, countersLen, oldCountersLen,
     firstSetCounterIdx)
-  box.positioned = stackItem != nil and position != PositionStatic
+  box.stackState = if stackItem != nil:
+    if position != PositionStatic:
+      cbssPositioned
+    else:
+      cbssStack
+  else:
+    cbssNone
   if stackItem != nil:
     stackItem.box = box
     box.absolute = ctx.absoluteHead
