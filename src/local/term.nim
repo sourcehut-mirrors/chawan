@@ -405,8 +405,7 @@ const TermdescMap = [
   # so we omit it.
   ttSyncterm: XtermCompatible + TrueColorFlag + {tfMargin},
   ttTerminology: XtermCompatible + {tfBleedsAPC},
-  # Scrolling on tmux destroys images.
-  ttTmux: XtermCompatible + TrueColorFlag - {tfScroll},
+  ttTmux: XtermCompatible + TrueColorFlag,
   # Direct color in urxvt is not really true color; apparently it
   # just takes the nearest color of the 256 registers and replaces it
   # with the direct color given.  I don't think this is much worse than
@@ -2636,6 +2635,9 @@ proc applyTermDesc(term: Terminal; desc: Termdesc) =
   if tfSixel in desc:
     term.imageMode = imSixel
   term.desc = desc
+  if term.termType == ttTmux and not term.config{"experimentalFastTmuxScroll"}:
+    # Scrolling on tmux destroys images.
+    term.desc.excl(tfScroll)
   case term.termType
   of ttVt52, ttAdm3a: discard
   of ttVt100Nav: term.formatMode = {ffReverse}

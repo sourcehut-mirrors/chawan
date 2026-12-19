@@ -183,6 +183,7 @@ type
     coCookie = "cookie"
     coDisplayCharset = "displayCharset"
     coDoubleWidthAmbiguous = "doubleWidthAmbiguous"
+    coExperimentalFastTmuxScroll = "experimentalFastTmuxScroll"
     coForceColumns = "forceColumns"
     coForceLines = "forceLines"
     coForcePixelsPerColumn = "forcePixelsPerColumn"
@@ -191,7 +192,6 @@ type
     coHeadless = "headless"
     coHighlightMarks = "highlightMarks"
     coHistory = "history"
-    coVisited = "visited"
     coIgnoreCase = "ignoreCase"
     coImageMode = "imageMode"
     coImages = "images"
@@ -209,6 +209,7 @@ type
     coStyling = "styling"
     coUseMouse = "useMouse"
     coViNumericPrefix = "viNumericPrefix"
+    coVisited = "visited"
     coWrap = "wrap"
 
     # 4 bytes
@@ -342,6 +343,7 @@ const OptionMap = [
   coCookie: (cotCookieMode, csBuffer),
   coDisplayCharset: (cotCharset, csEncoding),
   coDoubleWidthAmbiguous: (cotBool, csDisplay),
+  coExperimentalFastTmuxScroll: (cotBool, csDisplay),
   coForceColumns: (cotBool, csDisplay),
   coForceLines: (cotBool, csDisplay),
   coForcePixelsPerColumn: (cotBool, csDisplay),
@@ -350,7 +352,6 @@ const OptionMap = [
   coHeadless: (cotHeadlessMode, csStart),
   coHighlightMarks: (cotBool, csDisplay),
   coHistory: (cotBool, csBuffer),
-  coVisited: (cotBool, csBuffer),
   coIgnoreCase: (cotRegexCase, csSearch),
   coImageMode: (cotImageModeAuto, csDisplay),
   coImages: (cotBool, csBuffer),
@@ -368,6 +369,7 @@ const OptionMap = [
   coStyling: (cotBool, csBuffer),
   coUseMouse: (cotBoolAuto, csInput),
   coViNumericPrefix: (cotBool, csInput),
+  coVisited: (cotBool, csBuffer),
   coWrap: (cotBool, csSearch),
 
   coColumns: (cotInt32, csDisplay),
