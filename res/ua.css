@@ -20,6 +20,7 @@ fieldset { display: flow-root }
 
 code { text-decoration: -cha-reverse }
 pre code { text-decoration: none }
+td > code { text-decoration: none }
 
 @media (scripting: enabled) { noscript { display: none } }
 
