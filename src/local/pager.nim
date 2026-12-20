@@ -1901,32 +1901,36 @@ proc handleError(pager: Pager; ctx: JSContext; fd: cint): Opt[bool] =
     pager.showConsole(ctx)
   ok(true)
 
-let SIGWINCH {.importc, header: "<signal.h>", nodecl.}: cint
+var signalPipeFd {.global.} = cint(-1)
+
+proc handleSignalWrite(sig: cint) {.cdecl.} =
+  let n = if sig == SIGCHLD: 1'u8 else: 0'u8
+  discard write(signalPipeFd, unsafeAddr n, 1)
+
+proc handleSighup(sig: cint) {.cdecl.} =
+  if acceptSigint:
+    sigintCaught = true
+  let n = 2'u8
+  discard write(signalPipeFd, unsafeAddr n, 1)
+  # We have blocked SIGHUP from killing us, but it may well be that we
+  # got into this situation because we froze and the user yanked the
+  # terminal together with us.
+  # To ensure halfway sensible operation in this case, we queue
+  # a SIGALRM which will murder the process after 10 seconds.
+  # This should give more than enough time for us to quit correctly
+  # (or not, but what can you do).
+  discard alarm(10)
 
 proc setupSignals(pager: Pager): PosixStream =
-  var pipefd {.noinit.}: array[2, cint]
-  chaAssert pipe(pipefd) != -1
-  let writer = newPosixStream(pipefd[1])
+  let (reader, writer) = pager.createPipe()
+  if reader == nil:
+    return nil
   writer.setCloseOnExec()
   writer.setBlocking(false)
-  var gwriter {.global.}: PosixStream = nil
-  gwriter = writer
-  onSignal SIGWINCH, SIGCHLD, SIGHUP:
-    if sig == SIGHUP:
-      if acceptSigint:
-        sigintCaught = true
-    let n = if sig == SIGCHLD: 1u8 elif sig == SIGHUP: 2u8 else: 0u8
-    discard gwriter.write([n])
-    if sig == SIGHUP:
-      # We have blocked SIGHUP from killing us, but it may well be that we
-      # got into this situation because we froze and the user yanked the
-      # terminal together with us.
-      # To ensure halfway sensible operation in this case, we queue
-      # a SIGALRM which will murder the process after 10 seconds.
-      # This should give more than enough time for us to quit correctly
-      # (or not, but what can you do).
-      discard alarm(10)
-  let reader = newPosixStream(pipefd[0])
+  signalPipeFd = writer.fd
+  discard chaos.signal(SIGINT, handleSighup)
+  discard chaos.signal(SIGCHLD, handleSignalWrite)
+  discard chaos.signal(chaos.SIGWINCH, handleSignalWrite)
   reader.setCloseOnExec()
   reader.setBlocking(false)
   return reader
@@ -1957,6 +1961,8 @@ proc handleSigchld(pager: Pager): Opt[void] =
 proc inputLoop(pager: Pager; ctx: JSContext): Opt[void] =
   pager.loader.pollData.register(pager.term.istream.fd, POLLIN)
   let signals = pager.setupSignals()
+  if signals == nil:
+    return err()
   pager.loader.pollData.register(signals.fd, POLLIN)
   while true:
     let timeout = pager.timeouts[].sortAndGetTimeout()

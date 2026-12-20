@@ -40,6 +40,8 @@ else:
 let SIG_DFL* {.importc, header: "<signal.h>".}: SighandlerT
 let SIG_IGN* {.importc, header: "<signal.h>".}: SighandlerT
 
+let SIGWINCH* {.importc, header: "<signal.h>".}: cint
+
 {.push importc, header: "<signal.h>".}
 proc signal*(signum: cint; handler: SighandlerT): SighandlerT
 {.pop.}
