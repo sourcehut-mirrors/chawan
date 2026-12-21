@@ -2,6 +2,8 @@
 
 {.push raises: [].}
 
+import std/macros
+
 import js/constcharp
 import js/cutils
 import js/dtoa
@@ -248,13 +250,12 @@ proc definePropertyC*(ctx: JSContext; this: JSObject; name: JSStrRef;
   ## Frees `prop'.
   ctx.defineProperty(this, name, prop, JS_PROP_CONFIGURABLE)
 
-proc definePropertyE*(ctx: JSContext; this: JSObject; name: Str;
+proc definePropertyE*(ctx: JSContext; this: JSObject; name: cstring;
     prop: JSValue): JSCode =
   ## Define an enumerable property on `this`.
   ##
   ## Frees `prop'.
-  ctx.defineProperty(this, cstring(name.toCStringConst()), prop,
-    JS_PROP_ENUMERABLE)
+  ctx.defineProperty(this, name, prop, JS_PROP_ENUMERABLE)
 
 proc definePropertyCW*(ctx: JSContext; this: JSObject; name: cstring;
     prop: JSValue): JSCode =
@@ -381,24 +382,6 @@ proc getClassProto*(ctx: JSContext; classid: JSClassID): JSObject =
   chaAssert JS_IsObject(proto.vc)
   traceObj(proto)
 
-proc defineConsts*(ctx: JSContext; classid: JSClassID; consts: typedesc[enum]):
-    JSCode =
-  ## Define a list of constants expressed as a Nim enum on a class.
-  let ctxOpaque = ctx.getOpaque()
-  if ctxOpaque == nil:
-    return fjOk
-  let proto = ctx.getClassProto(classid)
-  let ctor = ctx.getOpaque().ctors[int(classid)]
-  var res = fjOk
-  for e in consts:
-    res = ctx.definePropertyE(proto, e.toStr(), JS_NewUint32(ctx, uint32(e)))
-    if res != fjOk:
-      break
-    res = ctx.definePropertyE(ctor, e.toStr(), JS_NewUint32(ctx, uint32(e)))
-    if res != fjOk:
-      break
-  res
-
 proc setPropertyFunctionList*(ctx: JSContext; val: JSObject;
     funcs: openArray[JSCFunctionListEntry]): JSCode =
   if funcs.len > 0:
@@ -406,6 +389,40 @@ proc setPropertyFunctionList*(ctx: JSContext; val: JSObject;
     if JS_SetPropertyFunctionList(ctx, val.value, fp, cint(funcs.len)) < 0:
       return fjErr
   fjOk
+
+macro getConstList(e: typedesc[enum]; shift: static bool): untyped =
+  let typ = e.getType()[1]
+  typ.expectKind(nnkEnumTy)
+  let list = newNimNode(nnkBracket)
+  for i in 1 ..< typ.len:
+    let it = typ[i]
+    if shift:
+      list.add(quote do:
+        JS_PROP_INT64_DEF(cstring($`e`.`it`), int64(1 shl uint32(`e`.`it`)),
+          JS_PROP_ENUMERABLE)
+      )
+    else:
+      list.add(quote do:
+        JS_PROP_INT32_DEF(cstring($`e`.`it`), int32(`e`.`it`),
+          JS_PROP_ENUMERABLE)
+      )
+  list
+
+proc defineConsts0(ctx: JSContext; classid: JSClassID;
+    list: openArray[JSCFunctionListEntry]): JSCode =
+  let ctxOpaque = ctx.getOpaque()
+  if ctxOpaque == nil:
+    return fjOk
+  let proto = ctx.getClassProto(classid)
+  let ctor = ctx.getOpaque().ctors[int(classid)]
+  ?ctx.setPropertyFunctionList(proto, list)
+  ctx.setPropertyFunctionList(ctor, list)
+
+proc defineConsts*(ctx: JSContext; classid: JSClassID; consts: typedesc[enum];
+    shift: static bool = false): JSCode =
+  ## Define a list of constants expressed as a Nim enum on a class.
+  let list {.global.} = getConstList(consts, shift)
+  ctx.defineConsts0(classid, list)
 
 proc setUnforgeable*(ctx: JSContext; obj: JSObject; class: JSClassID): JSCode =
   let rtOpaque = JS_GetRuntime(ctx).getOpaque()

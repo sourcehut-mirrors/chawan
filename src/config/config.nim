@@ -2727,13 +2727,13 @@ jsClassDef(Config):
           var prop = JS_GetPropertyStr(ctx, objIt.value, ss.toCStringConst())
           if JS_IsUndefined(prop.vc):
             prop = JS_NewObject(ctx)
-            ?ctx.definePropertyE(objIt, ss, JS_DupValue(ctx, prop.vc))
+            ?ctx.definePropertyE(objIt, ss.toCString(), JS_DupValue(ctx, prop.vc))
           if JS_IsException(prop.vc):
             return err()
           ?ctx.fromJSFree(prop, objIt)
       if cmd == nil:
         continue
-      ?ctx.definePropertyE(objIt, name, move(cmd).toJSValue())
+      ?ctx.definePropertyE(objIt, name.toCString(), move(cmd).toJSValue())
     config.cmdInit = @[]
     ok()
 

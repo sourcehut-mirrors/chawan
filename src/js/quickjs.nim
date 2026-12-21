@@ -453,6 +453,22 @@ template JS_PROP_STRING_DEF*(n, cstr: cstring; f: cint):
                        magic: 0,
                        u: JSCFunctionListEntryU(str: cstr))
 
+template JS_PROP_INT32_DEF*(nameParam: cstring; valParam: int32; f: cint):
+    JSCFunctionListEntry =
+  JSCFunctionListEntry(name: nameParam,
+                       prop_flags: f,
+                       def_type: JS_DEF_PROP_INT32,
+                       magic: 0,
+                       u: JSCFunctionListEntryU(i32: valParam))
+
+template JS_PROP_INT64_DEF*(nameParam: cstring; valParam: int64; f: cint):
+    JSCFunctionListEntry =
+  JSCFunctionListEntry(name: nameParam,
+                       prop_flags: f,
+                       def_type: JS_DEF_PROP_INT64,
+                       magic: 0,
+                       u: JSCFunctionListEntryU(i64: valParam))
+
 template JS_ITERATOR_NEXT_DEF*(n: cstring; len: uint8;
     func1: JSIteratorNextFunction; m: cint): JSCFunctionListEntry =
   JSCFunctionListEntry(name: n,

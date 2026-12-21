@@ -159,20 +159,6 @@ type
     nfrReject = (2, "FILTER_REJECT")
     nfrSkip = (3, "FILTER_SKIP")
 
-  NodeFilterNode = enum
-    SHOW_ELEMENT = 0
-    SHOW_ATTRIBUTE = 1
-    SHOW_TEXT = 2
-    SHOW_CDATA_SECTION = 3
-    SHOW_ENTITY_REFERENCE = 4
-    SHOW_ENTITY = 5
-    SHOW_PROCESSING_INSTRUCTION = 6
-    SHOW_COMMENT = 7
-    SHOW_DOCUMENT = 8
-    SHOW_DOCUMENT_TYPE = 9
-    SHOW_DOCUMENT_FRAGMENT = 10
-    SHOW_NOTATION = 11
-
   ParseSheetEnv = ref object
     sheet: CSSStylesheet
     sheets: seq[LoadSheetResult]
@@ -8679,6 +8665,25 @@ proc registerElements(ctx: JSContext): Opt[void] =
     ?ctx.reflectAttributes(HTMLDialogElementDef.id, raOpen)
   ok()
 
+let NodeFilterPropertyList {.global.} = [
+  JS_PROP_INT32_DEF("FILTER_ACCEPT", 1, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("FILTER_REJECT", 2, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("FILTER_SKIP", 3, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_ELEMENT", 1, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_ATTRIBUTE", 2, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_TEXT", 4, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_CDATA_SECTION", 8, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_ENTITY_REFERENCE", 0x10, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_ENTITY", 0x20, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_PROCESSING_INSTRUCTION", 0x40, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_COMMENT", 0x80, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_DOCUMENT", 0x100, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_DOCUMENT_TYPE", 0x200, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_DOCUMENT_FRAGMENT", 0x400, JS_PROP_ENUMERABLE),
+  JS_PROP_INT32_DEF("SHOW_NOTATION", 0x800, JS_PROP_ENUMERABLE),
+  JS_PROP_INT64_DEF("SHOW_ALL", 0xFFFFFFFF, JS_PROP_ENUMERABLE),
+]
+
 proc addDOMModule*(ctx: JSContext): JSCode =
   ?ctx.registerClass(NodeDef)
   event.nodeClassID = NodeDef.id
@@ -8715,19 +8720,11 @@ proc addDOMModule*(ctx: JSContext): JSCode =
   if ctxOpaque == nil:
     return ok()
   ?ctx.defineConsts(NodeDef.id, NodeType)
-  for e in DocumentPosition:
-    let n = ctx.toJS(1u32 shl uint32(e))
-    ?ctx.definePropertyE(ctxOpaque.ctors[int(NodeDef.id)], e.toStr(), n)
+  ?ctx.defineConsts(NodeDef.id, DocumentPosition, shift = true)
   ?ctx.definePropertyCW(ctxOpaque.global, "HTMLDocument",
     ctxOpaque.ctors[int(DocumentDef.id)].toJSValue())
   let nodeFilter = ?ctx.newObject()
-  for e in NodeFilterNode:
-    let n = ctx.toJS(1u32 shl uint32(e))
-    ?ctx.definePropertyE(nodeFilter, e.toStr(), n)
-  for e in NodeFilterResult:
-    let n = ctx.toJS(uint32(e))
-    ?ctx.definePropertyE(nodeFilter, e.toStr(), n)
-  ?ctx.definePropertyE(nodeFilter, str("SHOW_ALL"), ctx.toJS(0xFFFFFFFFu32))
+  ?ctx.setPropertyFunctionList(nodeFilter, NodeFilterPropertyList)
   ctx.definePropertyCW(ctxOpaque.global, "NodeFilter", nodeFilter.toJSValue())
 
 {.pop.} # raises: []

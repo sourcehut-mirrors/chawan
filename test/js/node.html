@@ -55,6 +55,8 @@ assert(new Text("a").isEqualNode(new Text("a")));
 	assertEquals(ret1, 20);
 	const ret2 = child1.compareDocumentPosition(child2);
 	assertEquals(ret2 & Node.DOCUMENT_POSITION_FOLLOWING, 4);
+	assertEquals(child1.DOCUMENT_POSITION_FOLLOWING,
+		Node.DOCUMENT_POSITION_FOLLOWING);
 }
 document.getElementById("x").textContent = "Success";
 </script>
