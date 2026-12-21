@@ -956,7 +956,7 @@ proc evalJSURL(bc: BufferContext; url: URL; contentType: Str): URL =
   let rt = JS_GetRuntime(ctx)
   let fileName = bc.document.baseURL.toStr()
   let inScript = rt.getOpaque().inScript
-  let val = ctx.eval(source, fileName.toCString(), JS_EVAL_TYPE_GLOBAL)
+  let val = trace(ctx.eval(source, fileName.toCString(), JS_EVAL_TYPE_GLOBAL))
   rt.cleanUpScript(inScript)
   if JS_IsException(val.vc):
     bc.window.console.writeException(ctx)
@@ -965,7 +965,7 @@ proc evalJSURL(bc: BufferContext; url: URL; contentType: Str): URL =
     # maybe JS wants to go somewhere?
     return move(bc.navigateUrl)
   var res: Str
-  let code = ctx.fromJSFree(val, res)
+  let code = ctx.fromJS(val.vc, res)
   bc.maybeReshape()
   if code == fjErr:
     return URL(nil)

@@ -401,7 +401,7 @@ jsClassRaw(PermissionsDef, "Permissions"):
   proc query(ctx: JSContext; this, desc: JSValueConst): JSValue {.jsfunc.} =
     let jsName = ?ctx.getProperty(desc, jstName)
     var name: DOMString
-    ?ctx.fromJSFree(jsName.toJSValue(), name)
+    ?ctx.fromJS(jsName.vc, name)
     var resolve: JSCallback
     var reject: JSCallback
     let res = ?ctx.newPromiseCapability(resolve, reject)

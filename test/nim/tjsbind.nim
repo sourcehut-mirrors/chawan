@@ -19,9 +19,9 @@ import utils/opt
 
 proc evalConvert(ctx: JSContext; code: Str; file = cstring("<input>");
     flags = JS_EVAL_TYPE_GLOBAL): Result[Str, Str] =
-  let val = ctx.eval(code, file, flags)
+  let val = trace(ctx.eval(code, file, flags))
   var res: Str
-  if ctx.fromJSFree(val, res).isErr:
+  if ctx.fromJS(val.vc, res).isErr:
     # Exception when converting the value.
     return err(ctx.getExceptionMsg())
   # All ok; return the converted object.
@@ -38,9 +38,9 @@ proc testHelloWorld() =
   let ctx = rt.newJSContext()
   block:
     const code = str("'Hello from JS!'")
-    let val = ctx.eval(code)
+    let val = trace(ctx.eval(code))
     var res: Str
-    check ctx.fromJSFree(val, res).isOk
+    check ctx.fromJS(val.vc, res).isOk
     check res == "Hello from JS!"
   ctx.free()
   rt.free()
@@ -103,9 +103,9 @@ proc testRegisterClass() =
   ?ctx.registerClass(MoonDef)
   block:
     const code = str("Moon")
-    let val = ctx.eval(code)
+    let val = trace(ctx.eval(code))
     var res: Str
-    check ctx.fromJSFree(val, res).isOk
+    check ctx.fromJS(val.vc, res).isOk
     check res == """
 function Moon() {
     [native code]
@@ -157,9 +157,9 @@ proc testGetSet() =
 globalThis.population = 8e9;
 "name: " + globalThis.name + ", moon: " + globalThis.moon;
   """)
-    let val = ctx.eval(code)
+    let val = trace(ctx.eval(code))
     var res: Str
-    check ctx.fromJSFree(val, res).isOk
+    check ctx.fromJS(val.vc, res).isOk
     check res == "name: Earth, moon: [object Moon]"
     check earth.population == int64(8e9)
   ctx.free()
@@ -353,19 +353,19 @@ proc testEnums() =
   let rt = newGlobalJSRuntime()
   let ctx = rt.newJSContext()
   block:
-    let val = ctx.toJS(teB)
+    let val = trace(ctx.toJS(teB))
     var e: TestEnum
-    check ctx.fromJSFree(val, e).isOk
+    check ctx.fromJS(val.vc, e).isOk
     check e == teB
   block:
     var e2: TestEnum2
-    let val2 = ctx.toJS(te2A)
-    check ctx.fromJSFree(val2, e2).isOk
+    let val2 = trace(ctx.toJS(te2A))
+    check ctx.fromJS(val2.vc, e2).isOk
     check e2 == te2A
   block:
-    let val3 = ctx.toJS("b\0c")
+    let val3 = trace(ctx.toJS("b\0c"))
     var e: TestEnum
-    check ctx.fromJSFree(val3, e).isErr
+    check ctx.fromJS(val3.vc, e).isErr
   ctx.free()
   rt.free()
 
@@ -449,10 +449,11 @@ proc testSeq() =
   let rt = newGlobalJSRuntime()
   let ctx = rt.newJSContext()
   var test = @[1, 2, 3, 4]
-  let jsTest = ctx.toJS(test)
-  var test2: seq[int]
-  check ctx.fromJSFree(jsTest, test2).isOk
-  check test2 == test
+  block:
+    let jsTest = trace(ctx.toJS(test))
+    var test2: seq[int]
+    check ctx.fromJS(jsTest.vc, test2).isOk
+    check test2 == test
   ctx.free()
   rt.free()
 
@@ -461,9 +462,9 @@ proc testTuple() =
   let ctx = rt.newJSContext()
   block:
     var test = (2, str("hi"))
-    let jsTest = ctx.toJS(test)
+    let jsTest = trace(ctx.toJS(test))
     var test2: tuple[n: int; s: Str]
-    check ctx.fromJSFree(jsTest, test2).isOk
+    check ctx.fromJS(jsTest.vc, test2).isOk
     check test2 == test
   ctx.free()
   rt.free()

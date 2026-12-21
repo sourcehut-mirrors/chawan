@@ -720,12 +720,10 @@ proc fromJS*(ctx: JSContext; val: JSValueConst; res: var CAtomNullable):
 proc fromJS(ctx: JSContext; atom: JSAtom; res: var CAtom): JSCode =
   if atom == JS_ATOM_NULL:
     res = CAtomNull
+    fjOk
   else:
-    let val = JS_AtomToString(ctx, atom)
-    if JS_IsException(val.vc):
-      return fjErr
-    ?ctx.fromJSFree(val, res)
-  fjOk
+    let val = ?trace(JS_AtomToString(ctx, atom))
+    ctx.fromJS(val, res)
 
 proc fromJSView*(ctx: JSContext; atom: JSAtom; res: var CAtomRaw): JSCode =
   if atom == JS_ATOM_NULL:

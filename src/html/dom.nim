@@ -1450,13 +1450,12 @@ proc find(this: CustomElementRegistry; ctx: JSContext; ctor: JSCallback):
   return nil
 
 proc tryGetStrSeq(ctx: JSContext; ctor: JSCallback; name: JSStrRef;
-    res: var seq[CAtom]): Opt[void] =
-  let val = JS_GetProperty(ctx, ctor.value, ctx.getAtom(name))
-  if JS_IsException(val.vc):
-    return err()
+    res: var seq[CAtom]): JSCode =
+  let val = ?trace(JS_GetProperty(ctx, ctor.value, ctx.getAtom(name)))
   if not JS_IsUndefined(val.vc):
-    ?ctx.fromJSFree(val, res)
-  ok()
+    ctx.fromJS(val.vc, res)
+  else:
+    fjOk
 
 proc tryGetCallback(ctx: JSContext; proto: JSValueConst; t: CECallbackType;
     callbacks: var CECallbackMap): Opt[void] =
@@ -4462,15 +4461,15 @@ proc filter(ctx: JSContext; this: NodeIteratorLike; node: Node): Opt[uint32] =
     return ok(uint32(nfrAccept))
   let node = ?trace(ctx.toJS(node))
   this.active = true
-  let val = ctx.callUserObject(JSObject(this.filter), jstAcceptNode,
-    JS_UNDEFINED.vc, node.vc)
+  let val = trace(ctx.callUserObject(JSObject(this.filter), jstAcceptNode,
+    JS_UNDEFINED.vc, node.vc))
   if JS_IsException(val.vc):
     this.active = false
     return err()
   var res: uint32
-  let status = ctx.fromJSFree(val, res)
+  let status = ctx.fromJS(val.vc, res)
   this.active = false
-  if status.isErr:
+  if status == fjErr:
     return err()
   ok(res)
 
@@ -7237,15 +7236,13 @@ proc hyperlinkSet(ctx: JSContext; this, val: JSValueConst; magic: cint): JSValue
     element.setAttr(ctx, satHref, s)
     return JS_UNDEFINED
   if url := element.reinitURL():
-    let href = ctx.toJS(url)
-    if JS_IsException(href.vc):
-      return JS_EXCEPTION
+    let href = ?trace(ctx.toJS(url))
     let res = JS_SetProperty(ctx, href.vc, ctx.getAtom(magic),
       JS_DupValue(ctx, val))
     if res < 0:
       return JS_EXCEPTION
     var ds: DOMString
-    ?ctx.fromJSFree(href, ds)
+    ?ctx.fromJS(href.vc, ds)
     element.setAttr(ctx, satHref, ds)
   return JS_UNDEFINED
 

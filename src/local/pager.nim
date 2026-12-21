@@ -1161,13 +1161,13 @@ proc applySiteconf(pager: Pager; ctx: JSContext; url: URL;
       if JS_IsException(arg0.vc):
         pager.alert(initStrM("Error rewriting URL: ", ctx.getExceptionMsg()))
       else:
-        let ret = ctx.invokeCallback(sc.fun, JS_UNDEFINED.vc, arg0.vc)
+        let ret = trace(ctx.invokeCallback(sc.fun, JS_UNDEFINED.vc, arg0.vc))
         if not JS_IsException(ret.vc):
           # Warning: we must only print exceptions if the *call* returned one.
           # Conversion may simply error out because the function didn't return a
           # new URL, and that's fine.
           var nu: URL
-          if ctx.fromJSFree(ret, nu).isOk:
+          if ctx.fromJS(ret.vc, nu).isOk:
             tmpUrl = nu
         else:
           let msg = ctx.getExceptionMsg()

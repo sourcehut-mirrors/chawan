@@ -51,7 +51,7 @@ template isOk*(res: JSCode): bool =
 template isErr*(res: JSCode): bool =
   res == fjErr
 
-proc fromJSFree*[T](ctx: JSContext; val: JSValue; res: var T): JSCode =
+proc fromJSFree[T](ctx: JSContext; val: JSValue; res: var T): JSCode =
   let code = ctx.fromJS(val.vc, res)
   JS_FreeValue(ctx, val)
   code
@@ -668,21 +668,15 @@ proc fromJS*(ctx: JSContext; val: JSValueConst; ob: var OptionalBool):
   status
 
 proc fromJS*(ctx: JSContext; atom: JSAtom; res: var Str): JSCode =
-  let str = JS_AtomToString(ctx, atom);
-  if JS_IsException(str.vc):
-    return fjErr
-  ctx.fromJSFree(str, res)
+  let val = ?trace(JS_AtomToString(ctx, atom))
+  ctx.fromJS(val.vc, res)
 
 proc fromJS*(ctx: JSContext; atom: JSAtom; res: var DOMString): JSCode =
-  let str = JS_AtomToString(ctx, atom)
-  if JS_IsException(str.vc):
-    return fjErr
-  ctx.fromJSFree(str, res)
+  let val = ?trace(JS_AtomToString(ctx, atom))
+  ctx.fromJS(val.vc, res)
 
 proc fromJS*(ctx: JSContext; atom: JSAtom; res: var ByteString): JSCode =
-  let str = JS_AtomToString(ctx, atom)
-  if JS_IsException(str.vc):
-    return fjErr
-  ctx.fromJSFree(str, res)
+  let val = ?trace(JS_AtomToString(ctx, atom))
+  ctx.fromJS(val.vc, res)
 
 {.pop.} # raises: []
