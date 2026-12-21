@@ -6705,6 +6705,7 @@ proc hyperlinkSet(ctx: JSContext; this, val: JSValueConst; magic: cint): JSValue
     let res = JS_SetProperty(ctx, href.vc, ctx.getAtom(magic),
       JS_DupValue(ctx, val))
     if res < 0:
+      JS_FreeValue(ctx, href)
       return JS_EXCEPTION
     var ds: DOMString
     if ctx.fromJSFree(href, ds).isOk:
