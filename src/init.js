@@ -1636,7 +1636,7 @@ Pager.prototype.handleMouseInput = async function(input) {
 }
 
 /* private */
-Pager.prototype.handleInput = async function(t, mouseInput) {
+Pager.prototype.handleInput = function(t, mouseInput) {
     const line = globalThis.line;
     let paste = false;
     switch (t) {
@@ -1648,36 +1648,19 @@ Pager.prototype.handleInput = async function(t, mouseInput) {
                 line.escNext = false;
                 this.writeInputBuffer();
             } else {
-                const map = config.line;
-                return this.evalInputAction(map, 0);
+                this.evalInputAction(config.line, 0);
             }
         } else if (paste) {
             const p = this.setLineEdit("location", "URL: ");
             this.writeInputBuffer();
-            const res = await p;
-            if (res)
-                this.loadSubmit(res);
-        } else if (this.updateNumericPrefix()) {
-            this.queueStatusUpdate();
+            p.then(this.loadSubmit.bind(this));
         } else {
-            const map = select?.map ?? config.page;
-            const p = this.evalInputAction(map, this.arg0);
-            /*
-             * We must queue the status update before the await in order to
-             * avoid the following situation:
-             * 1. action calls alert()
-             * 2. action awaits something
-             * 3. action finishes
-             * 4. now we return after the await, but the status update has
-             *    already been shown in another event cycle, so the alert
-             *    disappears.
-             * (Probably there is a better design for all this.)
-             */
-            this.queueStatusUpdate();
-            if (map.keyLast == 0) {
-                this.precnum = 0;
-                await p;
+            let precnum = this.updateNumericPrefix();
+            if (precnum >= 0) {
+                const map = select?.map ?? config.page;
+                this.evalInputAction(map, precnum);
             }
+            this.queueStatusUpdate();
         }
         break;
     case "mouse":

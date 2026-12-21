@@ -103,7 +103,6 @@ type
     alertState: PagerAlertState
     # current number prefix (when vi-numeric-prefix is true)
     precnum: int32
-    arg0: int32
     consoleCacheId: int
     consoleFile: Str
     alerts: seq[Str]
@@ -2122,21 +2121,19 @@ proc externIntoImpl(pager: Pager; cmd: cstring; ins: openArray[char]): bool =
   return rv == 0
 
 jsClassDef(Pager):
-  jsget Pager, paste
-  jsget Pager, arg0 # private
+  jsget Pager, paste # private
   jsget Pager, consoleCacheId # private
-  jsget Pager, lastAlert
+  jsget Pager, lastAlert # private
   jsget Pager, lineEdit # private
-  jsget Pager, loaderPid
-  jsget Pager, menu
-  jsget Pager, bufferInit
-  jsget Pager, bufferIface
+  jsget Pager, loaderPid # public
+  jsget Pager, menu # public
+  jsget Pager, bufferInit # private
+  jsget Pager, bufferIface # private
 
-  jsgetset Pager, feedNext
+  jsgetset Pager, feedNext # private
   jsgetset Pager, alertState # private
-  jsgetset Pager, precnum # private
-  jsgetset Pager, consoleInit
-  jsgetset Pager, numload
+  jsgetset Pager, consoleInit # private
+  jsgetset Pager, numload # private
 
   proc mark(rt: JSRuntime; pager: Pager; markFunc: JS_MarkFunc) {.jsmark.} =
     if pager.term != nil:
@@ -2209,11 +2206,12 @@ jsClassDef(Pager):
     if not map.advance(pager.inputBuffer.toOpenArray()):
       if map.keyLast != 0:
         return JS_UNDEFINED
-      if JS_IsUndefined(map.defaultAction):
-        pager.inputBuffer.setLen(0)
-        return JS_UNDEFINED
-      let res = pager.evalAction(ctx, arg0, map.defaultAction)
+      let res = if not JS_IsUndefined(map.defaultAction):
+        pager.evalAction(ctx, arg0, map.defaultAction)
+      else:
+        JS_UNDEFINED
       pager.inputBuffer.setLen(0)
+      pager.precnum = 0
       return res
     # note: this may replace val inside the ActionMap
     let res = pager.evalAction(ctx, arg0, map.mgetValue())
@@ -2221,6 +2219,7 @@ jsClassDef(Pager):
     pager.feedNext = false
     if map.keyLast == 0:
       pager.inputBuffer.setLen(0)
+      pager.precnum = 0
     return res
 
   # private
@@ -2263,7 +2262,8 @@ jsClassDef(Pager):
   const MaxPrecNum = 100000000
 
   # private
-  proc updateNumericPrefix(pager: Pager): bool {.jsfunc.} =
+  proc updateNumericPrefix(pager: Pager): int32 {.jsfunc.} =
+    var res = 0'i32
     if pager.config{"viNumericPrefix"} and pager.precnum >= 0:
       let c = pager.inputBuffer[0]
       if pager.precnum != 0 and c == '0' or c in '1'..'9':
@@ -2271,10 +2271,10 @@ jsClassDef(Pager):
           pager.precnum *= 10
           pager.precnum += int32(c) - int32('0')
         pager.inputBuffer.setLen(0)
-        return true
-      pager.arg0 = max(pager.precnum, 0)
+        return -1
+      res = pager.precnum
       pager.precnum = -1
-    false
+    res
 
   # private
   proc runStartupScript(ctx: JSContext; pager: Pager): JSValue {.jsfunc.} =
