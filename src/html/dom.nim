@@ -1788,10 +1788,8 @@ proc mutationJob(ctx: JSContext; argc: cint; argv: JSValueConstArray):
     if records.len > 0:
       let records = ?trace(ctx.toJS(records))
       let this = trace(ctx.toJS(observer)) # cannot fail
-      #TODO invoke (with all the ceremony that entails)
-      let inScript = rt.getOpaque().inScript
-      discard ?trace(ctx.call(observer.callback, this.vc, records.vc, this.vc))
-      rt.cleanUpCallback(inScript)
+      discard ?trace(ctx.invokeCallback(observer.callback, this.vc, records.vc,
+        this.vc))
   return JS_UNDEFINED
 
 proc queueMutationJob(ctx: JSContext) =
@@ -7326,14 +7324,10 @@ proc onFinishToBlob(response: Response; opaque: RootRef; success: bool) =
   if JS_IsException(jsBlob.vc):
     return
   let window = this.asNode.document.window
-  #TODO invoke (with all the ceremony that entails)
-  let res = trace(ctx.call(callback, JS_UNDEFINED.vc, jsBlob.vc))
-  let rt = JS_GetRuntime(ctx)
-  let inScript = rt.getOpaque().inScript
+  let res = trace(ctx.invokeCallback(callback, JS_UNDEFINED.vc, jsBlob.vc))
   if JS_IsException(res.vc):
     window.console.error(str("Exception in canvas toBlob:"),
       ctx.getExceptionMsg())
-  rt.cleanUpCallback(inScript)
 
 proc toBlob1(opaque: RootRef; response: Response) =
   let env = ToBlobEnv(opaque)

@@ -204,12 +204,12 @@ proc resolve(ctx: JSContext; edit: LineEdit; val: JSValueConst): JSValue =
   if edit.resolve == nil:
     return JS_ThrowTypeError(ctx, "cannot resolve twice")
   let resolve = move(edit.resolve)
-  ctx.call(resolve, JS_UNDEFINED.vc, val)
+  ctx.invokeCallback(resolve, JS_UNDEFINED.vc, val)
 
 proc update(ctx: JSContext; edit: LineEdit): JSValue =
   if edit.update == nil:
     return JS_UNDEFINED
-  return ctx.call(edit.update, JS_UNDEFINED.vc)
+  ctx.invokeCallback(edit.update, JS_UNDEFINED.vc)
 
 proc deleteTextTo(edit: LineEdit; ei: int) =
   edit.text.delete(edit.cursori ..< ei)

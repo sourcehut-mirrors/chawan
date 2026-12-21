@@ -560,7 +560,7 @@ jsClassPublicDef(BufferInit):
       return JS_UNDEFINED
     let this = ?trace(ctx.toJS(init))
     let arg0 = ?trace(ctx.toJS(res))
-    ctx.call(move(init.connected), this.vc, arg0.vc, arg1,
+    ctx.invokeCallback(move(init.connected), this.vc, arg0.vc, arg1,
       ctx.toJSConst(force))
 
   proc setConnected(ctx: JSContext; init: BufferInit; connected: JSCallback):
@@ -815,7 +815,7 @@ proc handleCommand*(ctx: JSContext; iface: BufferInterface): IfaceResult =
       else:
         it.get(ctx, iface, iface.partialReader.r))
       if not JS_IsException(val.vc) and it.fun != nil:
-        let ret = trace(ctx.call(it.fun, JS_UNDEFINED.vc, val.vc))
+        let ret = trace(ctx.invokeCallback(it.fun, JS_UNDEFINED.vc, val.vc))
         if JS_IsException(ret):
           res = irException
       else:
@@ -1101,11 +1101,7 @@ proc updateHoverFromStream(ctx: JSContext; iface: BufferInterface;
   dec iface.updateHoverCount
   if iface.updateHoverCount == 0 and iface.updateHoverCallback != nil:
     iface.updateHoverPromise = JSObject(nil)
-    let rt = JS_GetRuntime(ctx)
-    let inScript = rt.getOpaque().inScript
-    let res = ctx.call(move(iface.updateHoverCallback), JS_UNDEFINED.vc)
-    rt.cleanUpCallback(inScript)
-    return res
+    return ctx.invokeCallback(move(iface.updateHoverCallback), JS_UNDEFINED.vc)
   return JS_UNDEFINED
 
 jsClassPublicDef(BufferInterface):

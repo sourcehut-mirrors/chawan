@@ -159,7 +159,7 @@ jsClassDef(SelectBuilder):
       {.jsfunc.} =
     if i < 0 or i >= this.callbacks.len or this.callbacks[i] == nil:
       return JS_ThrowRangeError(ctx, "selected index out of range")
-    return ctx.call(this.callbacks[i], JS_UNDEFINED.vc)
+    return ctx.invokeCallback(this.callbacks[i], JS_UNDEFINED.vc)
 
 # Select
 proc queueDraw(select: Select) =
@@ -181,8 +181,8 @@ proc finish(ctx: JSContext; select: Select): JSValue =
     select.options[select.selected].optionType != sotMenu
   else:
     true
-  ctx.call(select.finish, JS_UNDEFINED.vc, ctx.toJSConst(select.selected),
-    ctx.toJSConst(close))
+  ctx.invokeCallback(select.finish, JS_UNDEFINED.vc,
+    ctx.toJSConst(select.selected), ctx.toJSConst(close))
 
 proc cursorNextMatch(select: Select; regex: REBytecode; wrap: bool) =
   var j = -1

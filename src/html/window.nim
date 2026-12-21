@@ -387,7 +387,6 @@ proc denyPermissionJob(ctx: JSContext; env: JSTaskEnv): Opt[void] =
     name: move(env.name).asStr,
     state: psDenied
   )))
-  #TODO call?
   discard ?trace(ctx.call(move(env.resolve), JS_UNDEFINED.vc, obj.vc))
   ok()
 

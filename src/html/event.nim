@@ -1105,11 +1105,12 @@ jsClassDef(AbortController):
   proc abort*(ctx: JSContext; this: AbortController; reason = JS_UNDEFINED.vc):
       JSValue {.jsfunc.} =
     let signal = this.signal
-    if not signal.aborted:
+    if JS_IsUndefined(signal.reason):
       signal.reason = ctx.toSignalReason(reason)
       #TODO dependent signals
-      for step in signal.abortSteps:
-        discard ?trace(ctx.call(step, JS_UNDEFINED.vc))
+      var steps = move(signal.abortSteps)
+      for step in steps.mitems:
+        discard ?trace(ctx.call(move(step), JS_UNDEFINED.vc))
       let event = ctx.newTrustedEvent(satAbort, signal.asEventTarget,
         bubbles = false, cancelable = false)
       if event != nil:

@@ -503,6 +503,15 @@ proc callUserObject*(ctx: JSContext; callback: JSObject; name: JSStrRef;
   rt.cleanUpScript(inScript)
   ret
 
+proc invokeCallback*(ctx: JSContext; callback: sink JSCallback;
+    this: JSValueConst; argv: varargs[JSValueConst]): JSValue =
+  #TODO realm, incumbent object etc.
+  let rt = JS_GetRuntime(ctx)
+  let inScript = rt.getOpaque().inScript
+  let ret = ctx.call(callback, this, argv)
+  rt.cleanUpScript(inScript)
+  ret
+
 proc serialize*(ctx: JSContext; val: JSValueConst): Opt[seq[uint8]] =
   #TODO we'll have to do something about [Serializable] too
   var plens: csize_t
