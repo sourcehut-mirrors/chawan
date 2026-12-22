@@ -2491,9 +2491,7 @@ const ConfigInitPathSeq = {
     str("~/.mime.types"), str("/etc/mime.types"), str("/usr/etc/mime.types"),
     str("/usr/local/etc/mime.types")
   ],
-  coUrimethodmap: @[
-    str("urimethodmap"), str("~/.urimethodmap"), str("/etc/urimethodmap")
-  ],
+  coUrimethodmap: @[str("urimethodmap"), str("~/.urimethodmap")],
   coCgiDir: @[str("cgi-bin"), str("$CHA_LIBEXEC_DIR/cgi-bin")],
 }
 

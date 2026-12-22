@@ -50,7 +50,7 @@ configuration variable `external.urimethodmap`.
 The default search path for urimethodmap files is:
 
 ```
-$CHA_DIR/urimethodmap:$HOME/.urimethodmap:/etc/urimethodmap
+$CHA_DIR/urimethodmap:$HOME/.urimethodmap
 ```
 ## Format
 

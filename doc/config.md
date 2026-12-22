@@ -357,7 +357,7 @@ cgi-dir = ["\$CHA_DIR/cgi-bin", "\$CHA_LIBEXEC_DIR/cgi-bin"]
 : Search path for local CGI scripts.  See [**cha-cgi**](cgi.md)(5) for
   details.
 
-urimethodmap = ["\$CHA_DIR/urimethodmap", "~/.urimethodmap", "/etc/urimethodmap"]
+urimethodmap = ["\$CHA_DIR/urimethodmap", "~/.urimethodmap"]
 : **array of paths**
 
 : Search path for urimethodmap files.  This format is deprecated;
