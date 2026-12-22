@@ -123,9 +123,9 @@ extension fields is optional; in mailcap, it is mandatory.)
   image; feh -; test=test -n "$DISPLAY"
   ```
 
-  Note: entries with a `test` named field that include `%s` are skipped,
-  and no data is piped into `test` commands.  (The RFC does not specify
-  how this should work, but the alternative behavior cannot be efficiently
+  Entries with a `test` named field that includes `%s` are skipped, and no
+  data is piped into `test` commands.  (The RFC does not specify how this
+  should work, but the alternative behavior cannot be efficiently
   implemented in a browser.)
 
 * `copiousoutput` redirects the external command's output into a new
@@ -170,8 +170,8 @@ extension fields is optional; in mailcap, it is mandatory.)
   For example, `x-match=https?://example\.org/.*` restricts the entry to
   example.org (note the backslash).
 
-  When one of these fields is present together with `test`, the result is
-  ANDed together.
+  When one of these fields is present together with `test`, the entry
+  is applied only if both match (a logical AND).
 
   Note: in w3mmee, `x-match` applied to URIs that *substring-matched*
   the regex; this has been changed in Chawan to a *full match* to
@@ -268,6 +268,17 @@ text/x-hexdump; od -w12 -A x -t x1z -v; copiousoutput
 
 # Following entry will be ignored, as text/html is supported natively by Chawan.
 text/html; cha -dT text/html -I %{charset}; copiousoutput
+
+# Display raw GitHub files as markdown.  (text/plain entries are normally
+# ignored, but not in this case because of the `x-type' parameter.)
+# Works best with a siteconf entry in config.toml like
+#	[[siteconf]]
+#	url = '^https?://github\.com/[^/]+/[^/]+/blob/[^?]*(?!.*raw=.*)'
+#	rewrite-url = '''
+#	x => new URL('https://raw.githubusercontent.com' +
+#		x.pathname.replace("/blob", "/refs/heads") + x.hash)
+#	'''
+text/plain; text/markdown; x-type; x-match=https://raw\.githubusercontent\.com/.*\.md(#.*)?
 ```
 
 ## Browsecap examples

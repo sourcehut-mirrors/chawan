@@ -144,9 +144,8 @@ For example, you can restrict entries that require X11 as follows:
 image; feh \-; test=test \-n \(dq$DISPLAY\(dq
 .EE
 .PP
-Note: entries with a \f[CR]test\f[R] named field that include
-\f[CR]%s\f[R] are skipped, and no data is piped into \f[CR]test\f[R]
-commands.
+Entries with a \f[CR]test\f[R] named field that includes \f[CR]%s\f[R]
+are skipped, and no data is piped into \f[CR]test\f[R] commands.
 (The RFC does not specify how this should work, but the alternative
 behavior cannot be efficiently implemented in a browser.)
 .RE
@@ -208,7 +207,7 @@ the entry to example.org (note the backslash).
 .RS 2
 .PP
 When one of these fields is present together with \f[CR]test\f[R], the
-result is ANDed together.
+entry is applied only if both match (a logical AND).
 .PP
 Note: in w3mmee, \f[CR]x\-match\f[R] applied to URIs that
 \f[I]substring\-matched\f[R] the regex; this has been changed in Chawan
@@ -329,6 +328,17 @@ text/x\-hexdump; od \-w12 \-A x \-t x1z \-v; copiousoutput
 
 # Following entry will be ignored, as text/html is supported natively by Chawan.
 text/html; cha \-dT text/html \-I %{charset}; copiousoutput
+
+# Display raw GitHub files as markdown.  (text/plain entries are normally
+# ignored, but not in this case because of the \(gax\-type\(aq parameter.)
+# Works best with a siteconf entry in config.toml like
+#	[[siteconf]]
+#	url = \(aq\(hahttps?://github\(rs.com/[\(ha/]+/[\(ha/]+/blob/[\(ha?]*(?!.*raw=.*)\(aq
+#	rewrite\-url = \(aq\(aq\(aq
+#	x => new URL(\(aqhttps://raw.githubusercontent.com\(aq +
+#		x.pathname.replace(\(dq/blob\(dq, \(dq/refs/heads\(dq) + x.hash)
+#	\(aq\(aq\(aq
+text/plain; text/markdown; x\-type; x\-match=https://raw\(rs.githubusercontent\(rs.com/.*\(rs.md(#.*)?
 .EE
 .SS Browsecap examples
 Place these entries in \f[CR]\(ti/.chawan/browsecap\f[R] (or

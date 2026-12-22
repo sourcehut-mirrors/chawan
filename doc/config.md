@@ -4,7 +4,7 @@
 
 Chawan supports configuration of various options like keybindings, user
 stylesheets, site preferences, etc.  The configuration format is similar to
-toml, with the following exceptions:
+[toml](https://toml.io/en/v1.1.0), with the following exceptions:
 
 * Regular tables (`[table]`) and inline tables (`table = {}`) have different
   semantics.  The first is additive, meaning default values are not removed.
