@@ -253,7 +253,7 @@ proc innerEventCreationSteps*(event: Event; eventInitDict: EventInit) =
 
 proc newEvent*(ctx: JSContext; eventType: StaticAtom; target: EventTarget;
     bubbles, cancelable: bool): Event =
-  let event = target.realm.jsNew EventObj(
+  let event = ctx.jsNew EventObj(
     eventType: eventType.view(),
     target: target,
     currentTarget: target,

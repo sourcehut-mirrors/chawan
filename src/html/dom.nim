@@ -4008,8 +4008,8 @@ jsClassPublicDef(Document):
         "invalid data for processing instruction")
     ctx.toJSNew(newProcessingInstruction(document, target, data))
 
-  proc createEvent(ctx: JSContext; document: Document; atom: CAtom):
-      JSValue {.jsfunc.} =
+  proc createEvent(document: Document; atom: CAtom): JSValue {.jsfunc.} =
+    let ctx = document.realm
     let event = case atom.toStaticAtomLower()
     of satMessageevent:
       ctx.newMessageEvent(satUempty.view()).asEvent

@@ -5,6 +5,7 @@
 </div>
 <script src=asserts.js></script>
 <script>
+assertEquals(document.createEvent("event").target, null);
 let ok7 = false;
 let firstLoad = true;
 function bodyOnload(event) {
