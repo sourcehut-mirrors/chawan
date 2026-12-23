@@ -3,6 +3,7 @@ unreleased
 * support ParentNode#moveBefore, Element#innerText, Element#outerText,
   Document/Element#getElementsByTagNameNS, URLSearchParams#sort/#size,
   crypto.randomUUID, Iterator#chunks/#windows/#includes, Iterator.zip/zipKeyed,
+  NamedNodeMap#setNamedItem(NS)/#removeNamedItem(NS), RadioNodeList#value
 * support Document#bgColor/#fgColor/#linkColor/#vlinkColor/#alinkColor (by
   Wu Junkai)
 * support details element
@@ -19,12 +20,30 @@ unreleased
 * use same-origin referrer policy for POST requests even with
   referrer-from=false
 * remove deprecated external.w3m-cgi-compat option
+* remove /etc/urimethodmap from urimethodmap search path
 * try to save state before exit on SIGHUP
 * fix infinite loop in tinfl on invalid deflate streams
 * fix chaseccomp compilation on platforms without fcntl syscall
 * fix img[src]/link[href] not respecting base element
 * fix colon separator not being parsed for color SGRs in ansi2html
 * properly implement task handling in the event loop
+
+0.5.5 (2026-12-21)
+
+* give URL higher priority than title in status bar
+* fix broken SharedArrayBuffer handling in QuickJS
+* fix leak in Window#postMessage
+* fix x-uri browsecap field not being applied to primary URL with x-resource
+* fix Node#cloneNode not cloning template contents
+* fix some hash table bugs
+* fix buffer.styling=false not being applied to style tags
+* fix failure to load identical inline SVGs in some cases
+* fix PageUp/PageDown not consuming terminal tilde
+* fix memory leak in DOMTokenList
+* fix memory leak in hyperlink element setter
+* fix memory leak when a floating element is removed from the document
+* fix crash on binding ESC to a line editor action
+* fix layout bug that made us redraw Sixel images even if it's not needed
 
 0.5.4 (2026.12.02)
 
