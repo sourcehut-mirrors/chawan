@@ -4144,8 +4144,9 @@ jsClassPublicDef(Document):
     this.asParentNode.querySelector(ctx, all, q)
 
   #TODO options/custom elements
-  proc createElement(ctx: JSContext; document: Document; localName: DOMString):
-      JSValue {.jsfunc.} =
+  proc createElement(document: Document; localName: DOMString): JSValue
+      {.jsfunc.} =
+    let ctx = document.realm
     ?ctx.validateElementName(localName.toOpenArray())
     let localName = if not document.isxml:
       localName.toAtomLower()
@@ -4161,11 +4162,12 @@ jsClassPublicDef(Document):
   proc createElementNS(ctx: JSContext; document: Document;
       namespace: CAtomNullable; qualifiedName: CAtom): Opt[Element]
       {.jsnfunc.} =
+    let realm = document.realm
     var namespace = CAtom(namespace)
     var localName = qualifiedName
     ?ctx.validateAndExtract(namespace, localName, nvElement)
     #TODO custom elements (is)
-    ok(document.newElement(ctx, localName, namespace, qualifiedName))
+    ok(document.newElement(realm, localName, namespace, qualifiedName))
 
   proc createDocumentFragment(document: Document): DocumentFragment
       {.jsnfunc.} =
@@ -4272,22 +4274,22 @@ jsClassPublicDef(Document):
     return JS_UNINITIALIZED
 
   proc all(document: Document): JSValue {.jsfget.} =
-    let ctx = document.realm
+    let realm = document.realm
     var collection = document.asNode.getLiveCollection(cnAll) as
       HTMLAllCollection
     if collection == nil:
-      collection = ctx.jsNew HTMLAllCollectionObj(
+      collection = realm.jsNew HTMLAllCollectionObj(
         root: document.asNode,
         invalid: true,
         name: cnAll
       )
-      let val = ctx.toJSNew(collection)
+      let val = realm.toJSNew(collection)
       if JS_IsException(val.vc):
         return JS_EXCEPTION
       collection.asCollectionLike.attach()
-      JS_SetIsHTMLDDA(ctx, val.vc)
+      JS_SetIsHTMLDDA(realm, val.vc)
       return val
-    return ctx.toJS(collection)
+    return realm.toJS(collection)
 
   proc fullscreen(document: Document): bool {.
       jsfget, jsfget: "fullscreenEnabled".} =
@@ -4362,11 +4364,11 @@ jsClassRaw(DOMImplementationDef, "DOMImplementation"):
   proc createDocument(implementation: DOMImplementation;
       namespace: CAtomNullable; qualifiedName: DOMStringEmpty;
       doctype = jsNull(DocumentType)): JSValue {.jsfunc.} =
-    let ctx = Document(implementation).realm
+    let realm = Document(implementation).realm
     let url = parseURL0("about:blank")
     if url == nil:
-      return JS_ThrowOutOfMemory(ctx)
-    let document = ctx.jsNew XMLDocumentObj(
+      return JS_ThrowOutOfMemory(realm)
+    let document = realm.jsNew XMLDocumentObj(
       url: url,
       fallbackBaseURL: url,
       contentType: satApplicationXml,
@@ -4376,19 +4378,19 @@ jsClassRaw(DOMImplementationDef, "DOMImplementation"):
       return JS_EXCEPTION
     let qualifiedName = DOMString(qualifiedName).asStr.toAtom()
     let element = if qualifiedName != satUempty:
-      ?ctx.createElementNS(document.asDocument, namespace, qualifiedName)
+      ?realm.createElementNS(document.asDocument, namespace, qualifiedName)
     else:
       Element(nil)
     if doctype != nil:
-      document.asParentNode.append(ctx, doctype.get.asNode)
+      document.asParentNode.append(realm, doctype.get.asNode)
     if element != nil:
-      document.asParentNode.append(ctx, element.asNode)
+      document.asParentNode.append(realm, element.asNode)
     document.origin = Document(implementation).origin
     case CAtom(namespace).toStaticAtom()
     of satNamespaceHTML: document.contentType = satApplicationXmlHtml
     of satNamespaceSVG: document.contentType = satImageSvgXml
     else: discard
-    ctx.toJS(document)
+    realm.toJS(document)
 
   proc createHTMLDocument(ctx: JSContext; implementation: DOMImplementation;
       title = JS_UNDEFINED.vc): JSValue {.jsfunc.} =
@@ -5631,9 +5633,10 @@ proc isDisabled*(this: Element): bool =
     return false
 
 proc newElement*(document: Document; ctx: JSContext; localName: CAtom;
-    namespace = satNamespaceHTML): Element =
+    namespace = satNamespaceHTML): Element {.deprecated.} =
+  let realm = document.realm
   let tagName = localName.toStr().toUpperAscii().toAtom()
-  return document.newElement(ctx, localName, namespace.view(), tagName)
+  return document.newElement(realm, localName, namespace.view(), tagName)
 
 proc findRenderBlocking(document: Document; element: Element): int =
   var i = 0
@@ -6188,22 +6191,22 @@ jsClassPublicDef(Element):
     return JS_UNDEFINED
 
   proc getBoundingClientRect(element: Element): DOMRect {.jsfunc.} =
-    let ctx = element.realm
-    let window = ctx.getWindow()
+    let realm = element.realm
+    let window = realm.getWindow()
     if window == nil:
-      return ctx.jsNew DOMRectObj()
+      return realm.jsNew DOMRectObj()
     if window.settings.scripting == smApp:
       window.ensureLayout(element)
       let objs = getClientRects(element, firstOnly = true, blockOnly = false)
       if objs.len > 0:
         return objs[0]
-      return ctx.jsNew DOMRectObj()
+      return realm.jsNew DOMRectObj()
     var width = float64(dummyAttrs.ppc)
     var height = float64(dummyAttrs.ppl)
     let img = element as HTMLImageElement
     if img != nil:
       (width, height) = img.getImageRect()
-    ctx.jsNew DOMRectObj(width: width, height: height)
+    realm.jsNew DOMRectObj(width: width, height: height)
 
   proc getClientRects(element: Element): DOMRectList {.jsnfunc.} =
     let res = element.realm.jsNew DOMRectListObj()

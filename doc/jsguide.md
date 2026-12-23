@@ -52,6 +52,10 @@ jsClassDef(MyClass): # see below for jsClassDef
     obj
 ```
 
+`jsNew` must be invoked on a `JSContext` parameter.  In general, you
+will want to use a `ctx` parameter in `jsctor`, and `this.realm` in other
+function types; see the [Realms](#realms) section for details.
+
 Note that in theory, `jsNew` may return a `nil` pointer.  (In practice,
 it currently never does, but I am considering a "memory limit" config
 option which would make it possible.)  Accordingly, returning `nil` from a
@@ -133,11 +137,11 @@ the same parent Nim object.  For example, `HTMLCollection` and
 `Collection`.  Still, this is just an implementation detail, and we don't
 actually want to expose `Collection` to the web.
 
-In such classes, use `registerFakeClass`, which the runtime treats as a
-class on the Nim side, but from the JS side, it will look as if the
+In such classes, use `registerFakeClass`, which the runtime treats as
+a class on the Nim side, but from the JS side, it will look as if the
 prototype were the class's prototype.  Such classes must be treated as
-"abstract", i.e., you shouldn't instantiate the class itself with `jsNew`, only
-derived classes.
+"abstract", i.e., you shouldn't instantiate the class itself with `jsNew`,
+only derived classes.
 
 ### Commands & function pragmas
 
@@ -255,8 +259,9 @@ type:
 
 ```nim
 jsClassDef(CustomElementRegistry):
-  proc newCustomElementRegistry*(): CustomElementRegistry {.jsctor.} =
-    jsNew CustomElementRegistryObj(scoped: true)
+  proc newCustomElementRegistry*(ctx: JSContext): CustomElementRegistry
+      {.jsctor.} =
+    ctx.jsNew CustomElementRegistryObj(scoped: true)
 ```
 
 `.jsctor`, like other pragmas, supports the same "zeroeth" JSContext
@@ -411,8 +416,8 @@ type
     urls: seq[URL]
 
 jsClassDef(ExampleObj):
-  proc newExample(urls: openArray[URL]): Example {.jsctor.} =
-    jsNew ExampleObj(urls: @urls)
+  proc newExample(ctx: JSContext; urls: openArray[URL]): Example {.jsctor.} =
+    ctx.jsNew ExampleObj(urls: @urls)
 ```
 
 The reason is that during cycle collection, the GC defers freeing objects
@@ -638,6 +643,15 @@ the "current realm".  Additionally, each `JSRef` holds a strong reference
 to its "relevant realm" (aka \[\[Realm\]\] slot), which is accessible by
 calling `this.realm`.  Beware that the result is not reference counted and
 is therefore only valid as long as `someObj` is valid too.
+
+For object creation with `jsNew`,
+
+* if defined in the spec, use that realm
+* if you're allocating a DOM node, use the initial owner document's realm
+  (`document.realm` - note that this is *not* updated when a document
+  from another realm adopts the node)
+* if you're in a constructor, use the "current realm" (`ctx` param)
+* otherwise, use the `this` value's "relevant realm" (`this.realm`)
 
 Interestingly, a JS-created object (aka `JSObject`, usually in a
 `JSValue`) does *not* have a realm field unless it's a function in
