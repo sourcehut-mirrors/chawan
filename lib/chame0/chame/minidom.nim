@@ -120,7 +120,7 @@ proc atomToTagTypeImpl(builder: MiniDOMBuilder; atom: CAtom): TagType =
 proc getDocumentImpl(builder: MiniDOMBuilder): lent Node =
   return builder.document
 
-proc getParentNodeImpl(builder: MiniDOMBuilder; handle: Node): lent Node =
+proc getParentNodeImpl(builder: MiniDOMBuilder; handle: Node): Node =
   return handle.parentNode
 
 proc createElement(document: Document; localName: CAtom; namespace: Namespace):

@@ -68,8 +68,8 @@ proc getDocumentImpl(builder: DOMBuilderImpl): lent HandleImpl {.doc.}
   ## Get the root document node's handle.
   ## This must not return nil, not even in the fragment parsing case.
 
-proc getParentNodeImpl(builder: DOMBuilderImpl; handle: HandleImpl):
-    lent HandleImpl {.doc.}
+proc getParentNodeImpl(builder: DOMBuilderImpl; handle: HandleImpl): HandleImpl
+    {.doc.}
   ## Retrieve a handle to the parent node.
   ## May return default(HandleImpl) if no parent node exists.
 

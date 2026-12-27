@@ -520,7 +520,7 @@ jsClassDef(HTMLOptionsCollection):
       if beforeEl == nil:
         beforeEl = this.asHTMLCollection.item(uint32(beforeIdx)) as HTMLElement
       let parent = if beforeEl != nil:
-        beforeEl.parentNode
+        beforeEl.asNode.parentNode
       else:
         this.root as ParentNode
       return ctx.insertBeforeUndefined(parent, element.asNode,

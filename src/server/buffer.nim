@@ -1553,7 +1553,7 @@ proc toggleImages(bc: BufferContext; handle: PagerHandle; x, y: int): PagePos
 proc findLeaf(box: CSSBox; element: Element): CSSBox =
   for it in box.children:
     if it.element == element or
-        it.element.asNode.parentNode == element and
+        it.element.asNode.hasParent(element.asParentNode) and
         not it.element.isClickable():
       let box = it.findLeaf(it.element)
       if box.computed{"visibility"} == VisibilityVisible and

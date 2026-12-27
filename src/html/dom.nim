@@ -277,12 +277,16 @@ type
   #
   # On the other hand, if internalFirst is a shadow root, then its parent
   # is nil in all cases.
+  #
+  # GC: we can store the prev and parent pointers as weak references
+  # because a) the parent is kept alive by the root reference, b) the
+  # previous sibling is kept alive by the parent.
   Node* = JSRef[NodeObj]
 
   NodeNil = JSNullRef[NodeObj]
 
   NodeObj = object of EventTargetObj
-    parentNode*: ParentNode #TODO could be weak, not sure if it's worth it
+    internalParent: JSWeakRef[ParentNodeObj] # weak ref to parentNode
     internalNext: Node # either nextSibling, rootNode or ownerDocument
     internalPrev: JSWeakRef[NodeObj] # either previousSibling or
                                      # parentNode.lastChild
@@ -631,7 +635,6 @@ proc lastChildSlow(node: Node): Node
 proc nextDescendant(node, start: Node; skip = false): Node
 proc nextDescendantShadow(node, start: Node; skip = false): Node
 proc parentElement*(node: Node): Element
-proc parentNodeHost(node: Node): Node
 proc previousSibling*(node: Node): Node
 proc precedes(this, other: Node): bool
 proc rootNode*(node: Node): Node
@@ -645,7 +648,6 @@ proc insert*(parent: ParentNode; ctx: JSContext; node, before: Node;
   suppressObservers = false)
 proc replaceAll*(parent: ParentNode; ctx: JSContext; s: sink DOMString)
 proc firstChild(parent: ParentNode): lent Node
-proc firstChildShadow(parent: ParentNode): lent Node
 proc nextSibling(node: Node): lent Node
 proc previousElementSiblingImpl(this: Node): Element
 proc setFirstChild(node: ParentNode; child: Node)
@@ -849,6 +851,9 @@ template document*(window: Window): Document =
 template `document=`*(window: Window; document: Document) =
   window.internalDocument = document.asEventTarget
 
+template parentNode*(node: Node): ParentNode =
+  node.internalParent[]
+
 # Iterators
 iterator childList*(node: ParentNode): Node {.inline.} =
   var it = node.firstChild
@@ -856,7 +861,7 @@ iterator childList*(node: ParentNode): Node {.inline.} =
     while true:
       yield it
       it = it.internalNext
-      if it.parentNode != node:
+      if not it.internalParent.fastEq(node):
         break # root node (stored next pointer of as last child)
 
 iterator safeChildList*(node: ParentNode): Node {.inline.} =
@@ -866,19 +871,19 @@ iterator safeChildList*(node: ParentNode): Node {.inline.} =
     yield node
     node = next
 
-# either the shadow root, or our child list
+# child list of the shadow root (if any) or of node otherwise
 iterator shadowChildList*(node: ParentNode): Node {.inline.} =
   var node = node
-  var it = node.firstChildShadow
+  var it = node.internalFirst
   if it != nil:
-    if it.parentNode == nil: # shadow root
+    if it.internalParent.fastEq(nil): # shadow root
       node = it as ParentNode
-      it = node.firstChildShadow
+      it = node.internalFirst
     if it != nil:
       while true:
         yield it
         it = it.internalNext
-        if it.parentNode != node:
+        if not it.internalParent.fastEq(node):
           break # root node (stored next pointer of as last child)
 
 iterator rchildList*(node: ParentNode): Node {.inline.} =
@@ -907,7 +912,7 @@ iterator subsequentSiblings(node: Node): Node {.inline.} =
   var it = node.internalNext
   if it != nil:
     let parent = node.parentNode
-    while it.parentNode == parent:
+    while it.internalParent.fastEq(parent):
       yield it
       it = it.internalNext
 
@@ -935,10 +940,18 @@ iterator branch(node: Node): Node {.inline.} =
     node = node.parentNode.asNode
 
 iterator branchHost(node: Node): Node {.inline.} =
-  var node = node.parentNodeHost
-  while node != nil:
+  # node must not be nil
+  var node = node
+  while true:
+    if not node.internalParent.fastEq(nil):
+      node = node.parentNode.asNode
+    elif (let fragment = node as DocumentFragment; fragment != nil):
+      node = fragment.host.asNode
+      if node == nil:
+        break
+    else:
+      break
     yield node
-    node = node.parentNodeHost
 
 iterator branchElems*(element: Element): Element {.inline.} =
   var element = element
@@ -1591,8 +1604,9 @@ proc document*(node: Node): Document =
   # Return the owner document, or node itself if it is a document.
   var node = (ptr NodeObj)(node) # skip some refcounts
   while true:
-    if node.parentNode != nil:
-      node = (ptr NodeObj)(node.parentNode.lastChild.internalNext)
+    let parent {.cursor.} = node.internalParent[]
+    if parent != nil:
+      node = (ptr NodeObj)(parent.lastChild.internalNext)
     if Node(node) of Document:
       break
     if not (Node(node) of ShadowRoot):
@@ -1600,60 +1614,54 @@ proc document*(node: Node): Document =
     node = (ptr NodeObj)(ShadowRoot(node).host)
   cast[Document](node)
 
-proc parentNodeShadow(node: Node): lent Node =
-  if node.parentNode == nil:
-    let shadow = node as ShadowRoot
-    if shadow != nil:
-      return shadow.host.asNode
-  return node.parentNode.asNode
+# The DOM tree is guaranteed to keep the parent alive, so comparing it
+# with fastEq is sound.
+proc hasSameParentAs(a, b: Node): bool =
+  a.internalParent.fastEq(b.internalParent)
 
-proc parentNodeHost(node: Node): Node =
-  let parent = node.parentNode
-  if parent == nil:
-    let shadow = node as DocumentFragment
-    if shadow != nil:
-      return shadow.host.asNode
-  return parent.asNode
+proc hasParent*(node: Node; parent: ParentNode): bool {.inline.} =
+  node.internalParent.fastEq(parent)
 
-proc nextSiblingShadow(node: Node): lent Node =
-  let next = node.internalNext
-  if next == nil:
-    # node is a Document.
-    return node.internalNext
-  if node.parentNode != nil and next.parentNode != node.parentNode:
-    # next is the root, return nil.
-    let hack {.global.} = Node(nil)
-    return hack
-  return node.internalNext
+proc hasParentAsNode(node, parent: Node): bool =
+  node.internalParent.fastEq(cast[ParentNode](parent))
+
+proc hasParent(node: Node): bool =
+  not node.internalParent.fastEq(nil)
 
 # Return the next descendant if it isn't `start', and nil otherwise.
 # When `skip' is true, skip children of `node'.
 # Note: `start' must be either an ancestor of `node', `node` itself, or nil.
 proc nextDescendant(node, start: Node; skip = false): Node =
-  if not skip and (let parent = node as ParentNode; parent != nil):
-    let first = parent.firstChild
+  if not skip and (let node {.cursor.} = node as ParentNode; node != nil):
+    let first {.cursor.} = node.firstChild
     if first != nil:
       return first
   # climb up until we find a non-last leaf (this might be node itself)
-  var it = node
+  var it {.cursor.} = node
   while it != start:
-    if it.internalNext != nil and it.internalNext.parentNode == it.parentNode:
-      return it.internalNext
+    let next {.cursor.} = it.internalNext
+    if next != nil and next.hasSameParentAs(it):
+      return next
     it = it.parentNode.asNode
   # done
   Node(nil)
 
 proc nextDescendantShadow(node, start: Node; skip = false): Node =
-  if not skip and (let node = node as ParentNode; node != nil):
-    if node.firstChildShadow != nil:
-      return node.firstChildShadow
+  if not skip and (let node {.cursor.} = node as ParentNode; node != nil):
+    if node.internalFirst != nil:
+      return node.internalFirst
   # climb up until we find a non-last leaf (this might be node itself)
-  var node = node
+  var node {.cursor.} = node
   while node != start:
-    let next = node.nextSiblingShadow
-    if next != nil:
+    let next {.cursor.} = node.internalNext
+    # if node is a shadow root, then it has no parent; check the next node
+    if next != nil and (not node.hasParent() or next.hasSameParentAs(node)):
       return next
-    node = node.parentNodeShadow
+    if not node.hasParent() and
+        (let shadow {.cursor.} = node as ShadowRoot; shadow != nil):
+      node = shadow.host.asNode
+    else:
+      node = node.parentNode.asNode
   # done
   Node(nil)
 
@@ -1717,6 +1725,7 @@ proc rootNodeComposed(node: Node): Node =
   node
 
 proc isInclusiveAncestorHost(a, b: Node): bool =
+  # b must not be nil
   for it in b.branchHost:
     if it == a:
       return true
@@ -1859,7 +1868,7 @@ proc checkPreInsertValidity(parent: ParentNode; node, before: Node;
     excl: PreInsertExclude): Result[ParentNode, cstring] =
   if node.isInclusiveAncestorHost(parent.asNode):
     return err("node is an ancestor of parent")
-  if before != nil and before.parentNode != parent:
+  if before != nil and not before.hasParent(parent):
     return err(nil)
   if not node.isValidChild():
     return err("node is not a valid child")
@@ -1908,7 +1917,7 @@ proc removeNodeInternal(node: Node; parent: ParentNode;
   if parent.firstChild == node:
     # note: we can test parentNode against nil because we are not in
     # insertion steps
-    if next != nil and next.parentNode != nil:
+    if next != nil and next.hasParent():
       # first child removed; link new first child to last child, and then
       # shadow to new first child
       next.internalPrev = move(prev)
@@ -1918,7 +1927,7 @@ proc removeNodeInternal(node: Node; parent: ParentNode;
       prev = JSWeakRef[NodeObj].default
       parent.setFirstChild(Node(nil))
   else:
-    if next != nil and next.parentNode != nil:
+    if next != nil and next.hasParent():
       # non-first, non-last child removed; link nextSibling to
       # previousSibling
       next.internalPrev = prev
@@ -1929,7 +1938,7 @@ proc removeNodeInternal(node: Node; parent: ParentNode;
     # either way, prev must link to next
     prev[].internalNext = next
   node.internalNext = document.asNode
-  node.parentNode = ParentNode(nil)
+  node.internalParent = weakNil(ParentNode)
   let nodeAsElement = node as Element
   let parentAsElement = parent as Element
   if parentAsElement != nil:
@@ -1949,7 +1958,7 @@ proc removeNodeInternal(node: Node; parent: ParentNode;
       #TODO signal slot change if parent is slot without assigned nodes
       discard shadow
   if nodeAsElement != nil:
-    if parentAsElement != nil and next.parentNode == parent:
+    if parentAsElement != nil and next.hasParent(parent):
       # removed node was not the last one
       parentAsElement.flags.incl(efChildElIndicesInvalid)
     nodeAsElement.internalElIndex = 0
@@ -2005,9 +2014,8 @@ proc removeImpl(parent: ParentNode; ctx: JSContext; node: Node;
 
 proc remove*(node: Node; ctx: JSContext; suppressObservers = false) =
   let parent = node.parentNode
-  if parent == nil:
-    return
-  parent.removeImpl(ctx, node, suppressObservers)
+  if parent != nil:
+    parent.removeImpl(ctx, node, suppressObservers)
 
 # e may be nil
 proc insertThrow*(ctx: JSContext; e: cstring): JSValue =
@@ -2055,7 +2063,7 @@ proc replaceChildWith*(parent: ParentNode; ctx: JSContext; child, node: Node):
     childNextSibling
   parent.asNode.document.adopt(node, ctx)
   var removedIdx = -1
-  if child.parentNode != nil:
+  if child.hasParent():
     removedIdx = 0
   var nodes: seq[Node] = @[]
   let fragment = node as DocumentFragment
@@ -2336,7 +2344,8 @@ type GetRootNodeOptions = object of JSDict
 jsClassDef(Node):
   jsextends EventTargetDef
 
-  jsget Node, parentNode
+  proc parentNodeSlow(node: Node): Node {.jsfget: "parentNode".} =
+    node.parentNode.asNode
 
   proc baseURI(node: Node): Str {.jsfget.} =
     return node.document.baseURL.toStr()
@@ -2355,7 +2364,7 @@ jsClassDef(Node):
     if next == nil:
       # node is a Document.
       return node.internalNext
-    if next.parentNode != node.parentNode:
+    if not next.hasSameParentAs(node):
       # next is the root, or node is a shadow root (whose parent is nil).
       # return nil.
       let hack {.global.} = Node(nil)
@@ -2363,9 +2372,11 @@ jsClassDef(Node):
     return node.internalNext
 
   proc previousSibling*(node: Node): Node {.jsfget.} =
-    if node.parentNode == nil or node == node.parentNode.firstChild:
+    let prev = node.internalPrev[]
+    if prev == nil or not prev.hasParent() or prev.internalNext != node:
+      # prev is none (detached node), shadow root or last sibling
       return Node(nil)
-    return node.internalPrev[]
+    return prev
 
   proc ownerDocument(node: Node): Document {.jsfget.} =
     if node of Document:
@@ -2429,7 +2440,7 @@ jsClassDef(Node):
     return node.firstChildSlow != nil
 
   proc removeChild(ctx: JSContext; parent, node: Node): JSValue {.jsfunc.} =
-    if node.parentNode.asNode != parent:
+    if not node.hasParentAsNode(parent):
       return ctx.insertThrow(nil)
     node.remove(ctx)
     return ctx.toJS(node)
@@ -2631,7 +2642,7 @@ proc childNodeFunc(this: Node; ctx: JSContext; m: ChildNodeInsertMagic;
       of cnimAfter:
         return ctx.insertBeforeUndefined(parent, node, jsNull(prev))
       of cnimReplaceWith:
-        if this.parentNode == parent:
+        if not this.hasParent(parent):
           return ctx.replaceChildWithThrow(parent, this, node)
         parent.insert(ctx, node, prev)
       of cnimRemove: discard
@@ -2640,17 +2651,14 @@ proc childNodeFunc(this: Node; ctx: JSContext; m: ChildNodeInsertMagic;
 # ParentNode
 proc firstChild(parent: ParentNode): lent Node =
   let child = parent.internalFirst
-  if child != nil and child.parentNode == nil:
+  if child != nil and not child.hasParent():
     chaDebugAssert child of ShadowRoot
     return child.internalNext
   return parent.internalFirst
 
-proc firstChildShadow(parent: ParentNode): lent Node =
-  return parent.internalFirst
-
 proc setFirstChild(node: ParentNode; child: Node) =
   let first = node.internalFirst
-  if first != nil and first.parentNode == nil: # shadow root
+  if first != nil and not first.hasParent(): # shadow root
     first.internalNext = child
   else:
     node.internalFirst = child
@@ -2820,14 +2828,14 @@ proc insertNodeInternal(parent: ParentNode; node, before: Node;
   else:
     node.internalNext = before
     let prev = move(before.internalPrev)
-    if prev[].internalNext == before and prev[].parentNode != nil:
+    if prev[].internalNext == before and prev[].hasParent():
       # prev is neither the last sibling, nor a shadow root
       prev[].internalNext = node
     node.internalPrev = prev
     before.internalPrev = node.toWeak()
     if before == parent.firstChild:
       parent.setFirstChild(node)
-  node.parentNode = parent
+  node.internalParent = parent.toWeak()
   let nodeAsElement = node as Element
   if nodeAsElement != nil:
     if before != nil and parentAsElement != nil:
@@ -2926,7 +2934,7 @@ proc moveBefore(parent: ParentNode; ctx: JSContext; node, child: Node):
     return err("parent's root is not the same as node's root")
   if node.isInclusiveAncestorHost(parent.asNode):
     return err("node is an ancestor of parent")
-  if child != nil and child.parentNode != parent:
+  if child != nil and not child.hasParent(parent):
     return err("reference child is not an ancestor of parent")
   let nodeAsElement = node as Element
   if nodeAsElement == nil and not (node of CharacterData):
@@ -4630,10 +4638,9 @@ jsClassRawForward(TreeWalkerDef, "TreeWalker"):
         if res == uint32(nfrAccept):
           this.currentNode = node
           return ok(node)
-      let parent = node.parentNode
-      if node == this.root or parent == nil:
+      if node == this.root or not node.hasParent():
         return ok(Node(nil))
-      node = parent.asNode
+      node = node.parentNode.asNode
       if ?ctx.filter(this, node) == uint32(nfrAccept):
         this.currentNode = node
         return ok(node)
@@ -5095,7 +5102,7 @@ proc hash(element: Element): Hash =
   hash(cast[pointer](element))
 
 proc isFirstVisualNode*(element: Element): bool =
-  let parent = element.parentNode
+  let parent = element.asNode.parentNode
   if parent != nil and element.elIndex == 0:
     for child in parent.childList:
       if child == element:
@@ -5106,7 +5113,7 @@ proc isFirstVisualNode*(element: Element): bool =
   return false
 
 proc isLastVisualNode*(element: Element): bool =
-  let parent = element.parentNode
+  let parent = element.asNode.parentNode
   if parent != nil:
     for child in parent.rchildList:
       if child == element:
@@ -5263,11 +5270,11 @@ proc precedes(this, other: Element): bool =
   false
 
 proc precedes(this, other: Node): bool =
-  if this == other.parentNode.asNode:
+  if other.hasParentAsNode(this):
     return true
-  if other == this.parentNode.asNode:
+  if this.hasParentAsNode(other):
     return false
-  if this.parentNode == other.parentNode:
+  if this.hasSameParentAs(other):
     for it in this.subsequentSiblings:
       if it == other:
         return true
@@ -5308,20 +5315,19 @@ proc insertAdjacent(ctx: JSContext; this: Element; position: DOMString;
   let pos0 = parseEnumNoCase[InsertAdjacentPosition](position.toOpenArray())
   if pos0.isErr:
     return JS_ThrowDOMException(ctx, "SyntaxError", "invalid position")
+  let parent = this.asNode.parentNode
   case pos0.get
   of iapBeforeBegin:
-    if this.asNode.parentNode == nil:
+    if parent == nil:
       JS_NULL
     else:
-      ctx.insertBefore(this.asNode.parentNode.asNode, node,
-        jsNull(this.asNode))
+      ctx.insertBefore(parent.asNode, node, jsNull(this.asNode))
   of iapAfterBegin:
     ctx.insertBefore(this.asNode, node, jsNull(this.asParentNode.firstChild))
   of iapBeforeEnd:
     ctx.insertBefore(this.asNode, node, jsNull(Node))
   of iapAfterEnd:
-    ctx.insertBefore(this.asNode.parentNode.asNode, node,
-      jsNull(this.asNode.nextSibling))
+    ctx.insertBefore(parent.asNode, node, jsNull(this.asNode.nextSibling))
 
 proc hover*(element: Element): bool =
   return efHover in element.flags
@@ -5591,9 +5597,7 @@ proc reflectAttr(element: Element; ctx: JSContext; attr: AttrData;
   element.reflectAttr(ctx, attr.name, attr.value.toStrNil(), oldValue)
 
 proc elIndex*(this: Element): uint32 =
-  if this.parentNode == nil:
-    return 0
-  let parent = this.asNode.parentElement
+  let parent {.cursor.} = this.asNode.parentNode as Element
   if parent == nil:
     return 0 # <html>
   if parent.asParentNode.firstChild == this:
@@ -5607,7 +5611,7 @@ proc elIndex*(this: Element): uint32 =
   return this.internalElIndex
 
 proc isPreviousSiblingOf*(this, other: Element): bool =
-  return this.parentNode == other.parentNode and this.elIndex <= other.elIndex
+  this.asNode.hasSameParentAs(other.asNode) and this.elIndex <= other.elIndex
 
 proc isDisabled*(this: Element): bool =
   case this.tagType
@@ -6130,7 +6134,7 @@ jsClassPublicDef(Element):
 
   proc outerHTML(ctx: JSContext; element: Element; s: DOMStringEmpty): JSValue
       {.jsfset.} =
-    let parent0 = element.parentNode
+    let parent0 = element.asNode.parentNode
     if parent0 == nil:
       return JS_UNDEFINED
     if parent0 of Document:
@@ -6155,11 +6159,12 @@ jsClassPublicDef(Element):
     if pos0.isErr:
       return JS_ThrowDOMException(ctx, "SyntaxError", "invalid position")
     let position = pos0.get
+    let parent = this.asNode.parentNode
     var nodeCtx = this
     if position in {iapBeforeBegin, iapAfterEnd}:
-      if this.parentNode of Document or this.parentNode == nil:
+      if parent of Document or parent == nil:
         return JS_ThrowDOMExceptionNoParent(ctx)
-      nodeCtx = this.asNode.parentElement
+      nodeCtx = parent as Element
     if nodeCtx == nil or
         not this.asNode.document.isxml and nodeCtx.tagType == ttHtml:
       nodeCtx = this.asNode.document.newHTMLElement(ctx, ttBody).asElement
@@ -6170,12 +6175,11 @@ jsClassPublicDef(Element):
     if fragment == nil:
       return JS_EXCEPTION # OOM
     case position
-    of iapBeforeBegin: this.parentNode.insert(ctx, fragment, this.asNode)
+    of iapBeforeBegin: parent.insert(ctx, fragment, this.asNode)
     of iapAfterBegin:
       this.asParentNode.insert(ctx, fragment, this.asParentNode.firstChild)
     of iapBeforeEnd: this.asParentNode.append(ctx, fragment)
-    of iapAfterEnd:
-      this.parentNode.insert(ctx, fragment, this.asNode.nextSibling)
+    of iapAfterEnd: parent.insert(ctx, fragment, this.asNode.nextSibling)
     return JS_UNDEFINED
 
   proc insertAdjacentElement(ctx: JSContext; this: Element;
@@ -6518,7 +6522,7 @@ proc assignSlottables(slot: HTMLSlotElement; shadow: ShadowRoot) =
     if shadow.slotAssignment == samManual:
       for node in slot.manual:
         let node {.cursor.} = node[]
-        if node != nil and shadow.host.asParentNode == node.parentNode:
+        if node != nil and node.hasParent(shadow.host.asParentNode):
           slot.nodes.add(node)
           shadow.asRootNode.setSlot(node, slot)
     else:
@@ -8227,10 +8231,10 @@ jsClassDef(HTMLTableElement):
         tbody.asParentNode.append(ctx, tr.asNode)
     elif index == -1 or uint32(index) == nrows:
       let it = rows.item(nrows - 1)
-      it.parentNode.append(ctx, tr.asNode)
+      it.asNode.parentNode.append(ctx, tr.asNode)
     else:
       let it = rows.item(uint32(index))
-      it.parentNode.insert(ctx, tr.asNode, it.asNode)
+      it.asNode.parentNode.insert(ctx, tr.asNode, it.asNode)
     ok(tr)
 
   proc deleteRow(ctx: JSContext; this: HTMLTableElement; index: int32 = -1):

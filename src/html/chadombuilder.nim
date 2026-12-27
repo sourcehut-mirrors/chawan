@@ -118,8 +118,8 @@ proc getTemplateContentImpl(builder: ChaDOMBuilder; handle: ParentNode):
   return (handle as HTMLTemplateElement).content.asParentNode
 
 proc getParentNodeImpl(builder: ChaDOMBuilder; handle: ParentNode):
-    lent ParentNode =
-  return handle.parentNode
+    ParentNode =
+  handle.asNode.parentNode
 
 proc getLocalNameImpl(builder: ChaDOMBuilder; handle: ParentNode): CAtom =
   return (handle as Element).localName

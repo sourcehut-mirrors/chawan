@@ -138,7 +138,7 @@ proc getDocument[Handle](parser: HTML5Parser[Handle]): lent Handle =
   return parser.dombuilder.toDOMBuilderImpl().getDocumentImpl()
 
 proc getParentNode[Handle](parser: HTML5Parser[Handle]; handle: Handle):
-    lent Handle =
+    Handle =
   mixin getParentNodeImpl
   return parser.dombuilder.toDOMBuilderImpl().getParentNodeImpl(handle)
 
