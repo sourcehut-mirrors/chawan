@@ -701,7 +701,7 @@ proc getComputedStyle*(element: Element; pseudo: PseudoElement): CSSValues
 proc hasClass*(element: Element; class: CAtom): bool
 proc insertionSteps(element: Element; ctx: JSContext;
   postConnectionNodes: var seq[Element])
-proc movingSteps(element: Element; isSubtreeRoot: bool; oldParent: ParentNode)
+proc movingSteps(element: Element; isSubtreeRoot: bool; oldRootNode: RootNode)
 proc invalidate*(element: Element)
 proc invalidate*(element: Element; dep: DependencyType)
 proc nextDisplayedElement(element: Element): Element
@@ -2963,14 +2963,12 @@ proc moveBefore(parent: ParentNode; ctx: JSContext; node, child: Node):
   let oldRootNodeLike = oldRootNode as RootNode
   let rootNode = parent.asNode.rootNode
   let rootNodeLike = rootNode as RootNode
+  var slotRemoved = false
   for desc in node.descendantsShadowIncl:
-    #TODO why is this a separate pass?
     let last = desc.lastChildSlow
     if last != nil and last.internalNext == node:
       # update root (but only if it isn't a shadow root inside node)
       last.internalNext = rootNode
-  var slotRemoved = false
-  for desc in node.descendantsShadowIncl:
     let descAsElement = desc as Element
     if descAsElement != nil:
       if (let slot = desc as HTMLSlotElement; slot != nil):
@@ -2980,7 +2978,7 @@ proc moveBefore(parent: ParentNode; ctx: JSContext; node, child: Node):
         oldRootNodeLike.removeElementId(descAsElement)
       if rootNodeLike != nil:
         rootNodeLike.addElementId(descAsElement)
-      descAsElement.movingSteps(descAsElement.asNode == node, oldParent)
+      descAsElement.movingSteps(descAsElement.asNode == node, oldRootNodeLike)
     #TODO connectedMoveCallback
   if slotRemoved:
     oldRootNode.assignSlottableDescendants()
@@ -5750,16 +5748,16 @@ proc removingSteps(element: Element; oldRootNode: RootNode) =
     element.removingStepsForm()
 
 proc movingSteps(element: Element; isSubtreeRoot: bool;
-    oldParent: ParentNode) =
+    oldRootNode: RootNode) =
   element.box = nil
   element.computed = nil
   if (let element = element as SheetElement; element != nil):
-    element.removeSheet(element.asNode.rootNode as RootNode)
+    element.removeSheet(oldRootNode)
     element.insertSheet()
   elif element.tagType == ttBase:
     element.asNode.document.internalBaseURL = URL(nil)
   else:
-    movingStepsForm(element)
+    element.movingStepsForm()
 
 proc delAttr(element: Element; ctx: JSContext; u: uint32) =
   var name = element.attrs[u].name
