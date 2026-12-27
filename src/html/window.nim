@@ -125,6 +125,7 @@ type
 
   WindowObj* = object of EventTargetObj
     bc* {.cursor.}: RootRef # backref to BufferContext
+    rootBox*: RootRef # BlockBox
     console*: Console
     event: Event
     settings*: EnvironmentSettings
