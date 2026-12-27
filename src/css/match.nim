@@ -289,7 +289,7 @@ proc matches(element, scope: Element; sels: CompoundSelector;
 
 proc matches(element, scope: Element; cxsel: ComplexSelector;
     depends: var DependencyInfo; ohasDeps: var bool): bool =
-  var e = element
+  var e {.cursor.} = element
   var pmatch = true
   var mdepends = DependencyInfo.default
   for csel in cxsel.ritems:
@@ -300,7 +300,7 @@ proc matches(element, scope: Element; cxsel: ComplexSelector;
       match = e.matches(scope, csel, mdepends, hasDeps)
     of ctDescendant:
       while true:
-        let e2 = e.asNode.parentElement
+        let e2 {.cursor.} = e.asNode.parentNode as Element
         if e2 == nil:
           let shadow {.cursor.} = e.asNode.parentNode as ShadowRoot
           if shadow != nil:
@@ -313,10 +313,11 @@ proc matches(element, scope: Element; cxsel: ComplexSelector;
           match = true
           break
     of ctChild:
-      if (let e2 = e.asNode.parentElement; e2 != nil):
+      if (let e2 {.cursor.} = e.asNode.parentNode as Element; e2 != nil):
         e = e2
         match = e != nil and e.matches(scope, csel, mdepends, hasDeps)
-      elif (let shadow = e.asNode.parentNode as ShadowRoot; shadow != nil):
+      elif (let shadow {.cursor.} = e.asNode.parentNode as ShadowRoot;
+          shadow != nil):
         match = shadow.host.matches(scope, csel, mdepends, hasDeps,
           host = true)
         e = Element(nil)
