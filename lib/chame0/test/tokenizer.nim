@@ -37,7 +37,7 @@ proc doubleEscape(input: Str): Str =
       if esc == 3:
         u = 0x00
       let n = hexValue(c)
-      doAssert n != -1
+      chaAssert n != -1
       u *= 0x10
       u += uint32(n)
       if esc == 6:
@@ -207,7 +207,7 @@ proc getState(s: string): TokenizerState =
   of "CDATA section state":
     return tsCdataSection
   else:
-    doAssert false, "Unknown state: " & s
+    chaAssert false, initStrM("Unknown state: ", initStr(s))
     return tsData
 
 const rootpath = "test/html5lib-tests/tokenizer/"

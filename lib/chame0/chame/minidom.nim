@@ -104,7 +104,7 @@ proc clone*(node: Node; deep: bool): Node =
   elif node of DocumentFragment:
     Node(DocumentFragment())
   else:
-    assert false
+    chaAssert false
     Node(nil)
   if deep:
     for child in node.childList:
@@ -157,7 +157,7 @@ proc getTemplateContentImpl(builder: MiniDOMBuilder, handle: Node): lent Node =
   HTMLTemplateElement(handle).content
 
 proc insertBefore(parent, child, before: Node) =
-  assert child.parentNode == nil
+  chaAssert child.parentNode == nil
   if before == nil:
     parent.childList.add(child)
   else:
@@ -184,7 +184,7 @@ proc appendDocumentTypeImpl(builder: MiniDOMBuilder, name, publicId,
 
 proc insertTextImpl(builder: MiniDOMBuilder; parent: Node; text: sink Str;
     before: Node) =
-  assert parent != builder.document
+  chaAssert parent != builder.document
   let prevSibling = if before != nil:
     let i = parent.childList.find(before)
     if i == 0:
