@@ -31,7 +31,6 @@ type
     builder*: ChaDOMBuilder
 
   ChaDOMBuilder {.final.} = ref object of DOMBuilder[ParentNode]
-    ctx: JSContext
     charset*: Charset
     stoppedFromScript: bool
     confidence*: CharsetConfidence
@@ -74,7 +73,8 @@ proc finish(builder: ChaDOMBuilder) =
 proc restart*(wrapper: HTML5ParserWrapper; charset: Charset) =
   let builder = wrapper.builder
   let oldDocument = move(builder.document)
-  let document = newDocument(builder.ctx, oldDocument.url, oldDocument.origin)
+  let document = newDocument(oldDocument.realm, oldDocument.url,
+    oldDocument.origin)
   document.charset = charset
   oldDocument.setActiveParser(nil)
   document.setActiveParser(wrapper)
@@ -145,16 +145,15 @@ proc toStaticAtom(namespace: Namespace): StaticAtom =
   of nsXmlns: satNamespaceXMLNS
 
 proc createHTMLElementImpl(builder: ChaDOMBuilder): ParentNode =
-  return builder.document.newHTMLElement(builder.ctx, ttHtml).asParentNode
+  builder.document.newHTMLElement(ttHtml).asParentNode
 
 proc createElementForTokenImpl(builder: ChaDOMBuilder; localName: CAtom;
     namespace: Namespace; intendedParent: ParentNode;
     attrs: sink AttrDataList): ParentNode =
   let document = builder.document
-  let element = document.newElement(builder.ctx, localName,
-    namespace.toStaticAtom())
-  element.sinkAttrs(builder.ctx, move(attrs))
-  element.resetElement(builder.ctx)
+  let element = document.newElement(localName, namespace.toStaticAtom())
+  element.sinkAttrs(attrs)
+  element.resetElement(element.realm)
   if (let script = element as HTMLScriptElement; script != nil):
     script.parserDocument = document
     script.forceAsync = false
@@ -169,7 +168,7 @@ proc createElementForTokenImpl(builder: ChaDOMBuilder; localName: CAtom;
 
 proc insertBefore(builder: ChaDOMBuilder; parent: ParentNode; child: Node;
     before: ParentNode) =
-  parent.insert(builder.ctx, child, before.asNode, suppressObservers = true)
+  parent.insert(child.realm, child, before.asNode, suppressObservers = true)
 
 proc insertCommentImpl(builder: ChaDOMBuilder; parent: ParentNode;
     text: sink Growbuf; before: ParentNode) =
@@ -202,19 +201,19 @@ proc insertTextImpl(builder: ChaDOMBuilder; parent: ParentNode; text: sink Str;
         builder.insertBefore(parent, text.asNode, before)
 
 proc removeImpl(builder: ChaDOMBuilder; child: ParentNode) =
-  child.asNode.remove(builder.ctx, suppressObservers = true)
+  child.asNode.remove(suppressObservers = true)
 
 proc moveChildrenImpl(builder: ChaDOMBuilder; fromNode, toNode: ParentNode) =
   let toMove = fromNode.getChildList()
   for node in toMove:
-    node.remove(builder.ctx, suppressObservers = true)
+    node.remove(suppressObservers = true)
   for child in toMove:
     builder.insertBefore(toNode, child, ParentNode(nil))
 
 proc addAttrsIfMissingImpl(builder: ChaDOMBuilder; handle: ParentNode;
     attrs: AttrDataList) =
   let element = handle as Element
-  element.addAttrsIfMissing(builder.ctx, attrs)
+  element.addAttrsIfMissing(attrs)
 
 proc setScriptAlreadyStartedImpl(builder: ChaDOMBuilder; script: ParentNode) =
   (script as HTMLScriptElement).alreadyStarted = true
@@ -231,13 +230,13 @@ proc elementPoppedImpl(builder: ChaDOMBuilder; element: ParentNode) =
   let element = element as Element
   let document = builder.document
   if element.tagType == ttTextarea:
-    element.resetElement(builder.ctx)
+    element.resetElement(element.realm)
   elif (let script = element as HTMLScriptElement; script != nil):
     if document.scriptingEnabled:
       chaAssert builder.poppedScript == nil
       inc document.throwOnDynamicMarkupInsertion
       #TODO I think this has to be moved for custom elements
-      let rt = JS_GetRuntime(builder.ctx)
+      let rt = JS_GetRuntime(script.realm)
       rt.runMicrotasks()
       dec document.throwOnDynamicMarkupInsertion
     builder.poppedScript = script
@@ -251,6 +250,7 @@ proc elementPoppedImpl(builder: ChaDOMBuilder; element: ParentNode) =
 proc newChaDOMBuilder(url: URL; window: Window; confidence: CharsetConfidence;
     ctx: JSContext; charset = DefaultCharset, quirksMode = qmNoQuirks):
     ChaDOMBuilder =
+  # window may be nil
   if url == nil:
     return nil
   let document = newDocument(ctx, url, url.origin)
@@ -268,22 +268,22 @@ proc newChaDOMBuilder(url: URL; window: Window; confidence: CharsetConfidence;
   return ChaDOMBuilder(
     document: document,
     confidence: confidence,
-    charset: charset,
-    ctx: ctx #TODO dup context?
+    charset: charset
   )
 
 # https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
-proc parseHTMLFragment(ctx: JSContext; element: Element; s: openArray[char]):
-    seq[Node] {.exportc: "cha_$1".} =
+proc parseHTMLFragment(element: Element; s: openArray[char]): seq[Node]
+    {.exportc: "cha_$1".} =
+  let realm = element.realm
   let url = parseURL0("about:blank")
-  let builder = newChaDOMBuilder(url, Window(nil), ccIrrelevant, ctx,
+  let builder = newChaDOMBuilder(url, Window(nil), ccIrrelevant, realm,
     quirksMode = element.asNode.document.quirksMode)
   if builder == nil:
     return @[]
-  let root = builder.document.newHTMLElement(builder.ctx, ttHtml)
+  let root = builder.document.newHTMLElement(ttHtml)
   if root == nil:
     return @[]
-  builder.document.asParentNode.append(ctx, root.asNode)
+  builder.document.asParentNode.append(realm, root.asNode)
   let form = element.findAncestorIncl(ttForm)
   var opts = HTML5ParserOpts[ParentNode](
     isIframeSrcdoc: false, #TODO?
@@ -343,7 +343,7 @@ proc parseBuffer*(wrapper: HTML5ParserWrapper; buffer: openArray[char]):
     let script = move(builder.poppedScript)
     if script != nil: # SVG script?
       document.addWriteBuffer()
-      script.prepare(builder.ctx)
+      script.prepare()
       while document.parserBlockingScript != nil:
         let script = move(document.parserBlockingScript)
         #TODO style sheet
@@ -377,7 +377,7 @@ proc parseDocumentWriteChunk(wrapper: RootRef) {.exportc: "cha_$1".} =
       buffer.i += wrapper.parser.getInsertionPoint()
       let script = move(builder.poppedScript)
       if script != nil: # SVG script?
-        script.prepare(builder.ctx)
+        script.prepare()
         while document.parserBlockingScript != nil:
           let script = move(document.parserBlockingScript)
           #TODO style sheet

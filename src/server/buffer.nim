@@ -1486,7 +1486,7 @@ proc markURL(bc: BufferContext; handle: PagerHandle) {.proxy.} =
   # Dummy element for the fragment parsing algorithm. We can't just use parent
   # there, because e.g. plaintext would not parse the text correctly.
   let ctx = bc.window.realm
-  let html = bc.document.newHTMLElement(ctx, ttDiv)
+  let html = bc.document.newHTMLElement(ttDiv)
   var stack = @[body]
   while stack.len > 0:
     let element = stack.pop()
@@ -1496,13 +1496,13 @@ proc markURL(bc: BufferContext; handle: PagerHandle) {.proxy.} =
       if (let text = node as Text; text != nil):
         if lastText != nil:
           lastText.data.asStr &= text.data.asStr
-          text.asNode.remove(ctx)
+          text.asNode.remove()
         else:
           texts.add(text)
           lastText = text
       elif (let element = node as HTMLElement; element != nil):
         if element.tagType in {ttNobr, ttWbr}:
-          element.asNode.remove(ctx)
+          element.asNode.remove()
         elif element.tagType notin {ttHead, ttScript, ttStyle, ttA}:
           stack.add(element)
           lastText = Text(nil)
@@ -1524,8 +1524,7 @@ proc markURL(bc: BufferContext; handle: PagerHandle) {.proxy.} =
       if data.len > 0:
         data.addHtmlEscape(text.data.asStr.toOpenArray(j,
           text.data.asStr.high))
-        let replacement = ctx.parseFragment(html.asParentNode,
-          data.toOpenArray())
+        let replacement = parseFragment(html.asParentNode, data.toOpenArray())
         if replacement != nil:
           discard element.asParentNode.replaceChildWith(ctx, text.asNode,
             replacement.asNode)

@@ -527,11 +527,10 @@ jsClassDef(HTMLOptionsCollection):
         jsNull(beforeEl.asNode))
     return JS_UNDEFINED
 
-  proc remove(ctx: JSContext; this: HTMLOptionsCollection; i: int32)
-      {.jsfunc.} =
+  proc remove(this: HTMLOptionsCollection; i: int32) {.jsfunc.} =
     let element = this.asHTMLCollection.item(uint32(i))
     if element != nil:
-      element.asNode.remove(ctx)
+      element.asNode.remove()
 
   proc length(this: HTMLOptionsCollection): uint32 {.jsfget.} =
     this.asCollection.getLength()
@@ -544,14 +543,14 @@ jsClassDef(HTMLOptionsCollection):
         let parent = this.root as ParentNode
         let document = parent.asNode.document
         for i in 0 ..< n - len:
-          let option = document.newHTMLElement(ctx, ttOption)
+          let option = document.newHTMLElement(ttOption)
           if option == nil:
             break
           parent.append(ctx, option.asNode)
     else:
       for i in 0 ..< len - n:
         let it = this.asHTMLCollection.item(uint32(i))
-        it.asNode.remove(ctx)
+        it.asNode.remove()
 
   proc setter(ctx: JSContext; this: HTMLOptionsCollection; atom: JSAtom;
       value: HTMLOptionElementNil): JSValue {.jssetprop.} =
@@ -563,7 +562,7 @@ jsClassDef(HTMLOptionsCollection):
     let value = value.get.asNode
     if value == nil:
       if element != nil:
-        element.asNode.remove(ctx)
+        element.asNode.remove()
       return JS_UNDEFINED
     let parent = this.root as ParentNode
     if element != nil:
@@ -571,7 +570,7 @@ jsClassDef(HTMLOptionsCollection):
     let len = this.length
     let document = parent.asNode.document
     for i in len ..< u:
-      let option = document.newHTMLElement(ctx, ttOption)
+      let option = document.newHTMLElement(ttOption)
       if option == nil:
         return JS_EXCEPTION
       parent.append(ctx, option.asNode)
@@ -1073,7 +1072,7 @@ jsClassDef(HTMLLabelElement):
 proc newOption(ctx: JSContext; _: JSValueConst; argc: cint;
     argv: JSValueConstArray): JSValue {.cdecl.} =
   let document = ctx.getDocument()
-  let this = document.newHTMLElement(ctx, ttOption) as HTMLOptionElement
+  let this = document.newHTMLElement(ttOption) as HTMLOptionElement
   if argc >= 1 and not JS_IsUndefined(argv[0]):
     var text: DOMString
     ?ctx.fromJS(argv[0], text)
@@ -1322,9 +1321,9 @@ jsClassPublicDef(HTMLSelectElement):
       var i: int32
       ?ctx.fromJS(idx[0], i)
       let options = this.options()
-      ctx.remove(options, i)
+      options.remove(i)
     else:
-      this.asNode.remove(ctx)
+      this.asNode.remove()
     ok()
 
 # <textarea>
