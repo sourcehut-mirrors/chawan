@@ -6972,32 +6972,21 @@ static JSForeignObject *js_data_to_foreign(void *p)
     return (JSForeignObject *)(pb - offsetof(JSForeignObject, data));
 }
 
-void *JS_NewForeignObjectRT(JSRuntime *rt, JSClassID class_id, size_t size)
-{
-    /* XXX: JS_NewForeignObject should be enough */
-    JSForeignObject *obj;
-
-    js_trigger_gc(rt, sizeof(JSForeignObject) + size);
-    obj = js_mallocz_rt(rt, sizeof(JSForeignObject) + size);
-    if (!obj)
-        return NULL;
-    js_rc(obj)->ref_count = 1;
-    obj->class_id = class_id;
-    add_gc_object(rt, &obj->header, JS_GC_OBJ_TYPE_FOREIGN);
-    return obj->data;
-}
-
 void *JS_NewForeignObject(JSContext *ctx, JSClassID class_id, size_t size)
 {
-    void *obj;
+    JSForeignObject *obj;
 
-    obj = JS_NewForeignObjectRT(ctx->rt, class_id, size);
+    js_trigger_gc(ctx->rt, sizeof(JSForeignObject) + size);
+    obj = js_mallocz(ctx, sizeof(JSForeignObject) + size);
     if (!obj) {
         JS_ThrowOutOfMemory(ctx);
         return NULL;
     }
-    js_data_to_foreign(obj)->realm_idx = JS_DupContext(ctx)->context_idx + 1;
-    return obj;
+    js_rc(obj)->ref_count = 1;
+    obj->class_id = class_id;
+    obj->realm_idx = JS_DupContext(ctx)->context_idx + 1;
+    add_gc_object(ctx->rt, &obj->header, JS_GC_OBJ_TYPE_FOREIGN);
+    return obj->data;
 }
 
 void *JS_DupForeignObject(JSRuntime *rt, void *p)
@@ -7080,11 +7069,8 @@ JSClassID JS_GetForeignClassID(void *p)
 }
 
 /* Returns a new wrapper object for p; p itself is freed (as with
-   JS_FreeForeignObject).  The resulting object's realm is set as follows:
-   a) p was created without a realm (JS_NewForeignObjectRT)
-      -> ctor's realm or ctx
-   b) p was created with a realm
-      -> ctor's realm or p's realm
+   JS_FreeForeignObject).  The resulting object's realm is changed to
+   ctor's realm (if any).
    */
 JSValue JS_ForeignObjectToValue(JSContext *ctx, void *p, JSValueConst ctor,
                                 BOOL *is_new)
@@ -7104,8 +7090,6 @@ JSValue JS_ForeignObjectToValue(JSContext *ctx, void *p, JSValueConst ctor,
     class_id = obj->class_id;
     if (JS_IsUndefined(ctor)) {
         realm = js_get_foreign_realm(ctx->rt, obj);
-        if (!realm)
-            realm = ctx;
         proto = JS_DupValue(ctx, realm->class_proto[class_id]);
     } else {
         proto = JS_GetProperty(ctx, ctor, JS_ATOM_prototype);
@@ -7120,8 +7104,7 @@ JSValue JS_ForeignObjectToValue(JSContext *ctx, void *p, JSValueConst ctor,
             /* update object's realm */
             old_realm = js_get_foreign_realm(ctx->rt, obj);
             obj->realm_idx = JS_DupContext(realm)->context_idx + 1;
-            if (old_realm)
-                JS_FreeContext(old_realm);
+            JS_FreeContext(old_realm);
         }
     }
     if (!obj->realm_idx)

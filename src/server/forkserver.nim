@@ -62,9 +62,10 @@ proc loadConfig*(forkserver: ForkServer; config: Config;
       maxNetConnections: config{"maxNetConnections"},
     ))
     # client config for pager
+    let proxy = config{"proxy"}
     w.swrite(LoaderClientConfig(
       defaultHeaders: config{"defaultHeaders"}.toList(),
-      proxy: config{"proxy"},
+      proxy: if proxy != nil: config{"proxy"}.toStr() else: str(""),
       allowSchemes: {SchemeType.low..SchemeType.high}
     ))
     w.swrite(config{"urimethodmap"})
@@ -91,7 +92,7 @@ proc forkBuffer*(forkserver: ForkServer; config: BufferConfig; url: URL;
   var fail = false
   forkserver.stream.withPacketWriter w:
     w.swrite(config)
-    w.swrite(url)
+    w.swrite(url.toStr())
     w.swrite(attrs)
     w.swrite(ishtml)
     w.swrite(charsetStack)
@@ -122,7 +123,7 @@ else:
   template myProveInit(x: untyped): untyped =
     x
 
-proc forkLoader(ctx: var ForkServerContext; rt: JSRuntime;
+proc forkLoader(ctx: var ForkServerContext; jsctx: JSContext;
     config: LoaderConfig; loaderStream: sink PosixStream; pagerPid: int;
     pagerConfig: LoaderClientConfig; browsecap: Mailcap): (int, PosixStream)
     {.myProveInit.} =
@@ -141,8 +142,8 @@ proc forkLoader(ctx: var ForkServerContext; rt: JSRuntime;
     discard close(sv[0])
     let forkStream = newPosixStream(sv[1])
     setProcessTitle(str("cha loader"))
-    runFileLoader(rt, config, loaderStream, forkStream, pagerPid, pagerConfig,
-      browsecap)
+    runFileLoader(jsctx, config, loaderStream, forkStream, pagerPid,
+      pagerConfig, browsecap)
     exitnow(1)
   else:
     discard close(sv[1])
@@ -150,15 +151,15 @@ proc forkLoader(ctx: var ForkServerContext; rt: JSRuntime;
     return (int(pid), newPosixStream(sv[0]))
 
 proc forkBuffer(ctx: var ForkServerContext; r: var PacketReader;
-    rt: JSRuntime): int =
+    jsctx: JSContext): int =
   var config: BufferConfig
-  var url: URL
+  var urls: Str
   var attrs: WindowAttributes
   var ishtml: bool
   var charsetStack: seq[Charset]
   var contentType: Str
   r.assert(r.sread(config))
-  r.assert(r.sread(url))
+  r.assert(r.sread(urls))
   r.assert(r.sread(attrs))
   r.assert(r.sread(ishtml))
   r.assert(r.sread(charsetStack))
@@ -178,7 +179,9 @@ proc forkBuffer(ctx: var ForkServerContext; r: var PacketReader;
     let linkHintChars = move(ctx.linkHintChars)
     let schemes = move(ctx.schemes)
     ctx = ForkServerContext() # pacify leak checkers
-    setBufferProcessTitle(url)
+    block: # url must be freed
+      let url = parseURL0(urls, jsctx)
+      setBufferProcessTitle(url)
     let pid = int(getpid())
     let pstream = newPosixStream(fd)
     var cacheId: int
@@ -197,7 +200,9 @@ proc forkBuffer(ctx: var ForkServerContext; r: var PacketReader;
     # just because the pager unregistered it (this can also happen when a
     # buffer is cloned)
     enterBufferSandbox()
-    launchBuffer(rt, config, url, attrs, ishtml, charsetStack, loaderStream,
+    let rt = JS_GetRuntime(jsctx)
+    JS_FreeContext(jsctx)
+    launchBuffer(rt, config, urls, attrs, ishtml, charsetStack, loaderStream,
       pstream, istream, pid, cacheId, contentType, linkHintChars, schemes,
       history)
   discard close(fd)
@@ -320,7 +325,6 @@ proc runForkServer*(controlStream, loaderStream: sink PosixStream;
       jsctx.addRequestModule().isErr:
     quit(2)
   JS_SetTimezoneOffsetFunc(rt, getTimezoneOffset)
-  JS_FreeContext(jsctx)
   var ctx = ForkServerContext(stream: controlStream)
   discard chaos.signal(SIGCHLD, chaos.SIG_IGN)
   discard chaos.signal(SIGPIPE, chaos.SIG_IGN)
@@ -355,7 +359,7 @@ proc runForkServer*(controlStream, loaderStream: sink PosixStream;
       ctx.schemes.add(t)
     # returns a new stream that connects fork server <-> loader and
     # gives away main process <-> loader
-    var (pid, loaderStream) = ctx.forkLoader(rt, config, loaderStream,
+    var (pid, loaderStream) = ctx.forkLoader(jsctx, config, loaderStream,
       pagerPid, clientConfig, browsecap)
     ctx.stream.withPacketWriter w:
       w.swrite(pid)
@@ -377,7 +381,7 @@ proc runForkServer*(controlStream, loaderStream: sink PosixStream;
         if (event.revents and POLLIN) != 0:
           if event.fd == ctx.stream.fd:
             ctx.stream.withPacketReader r:
-              let pid = ctx.forkBuffer(r, rt)
+              let pid = ctx.forkBuffer(r, jsctx)
               ctx.stream.withPacketWriter w:
                 w.swrite(pid)
               do:
@@ -396,6 +400,7 @@ proc runForkServer*(controlStream, loaderStream: sink PosixStream;
         if (event.revents and POLLERR) != 0 or (event.revents and POLLHUP) != 0:
           break mainLoop # EOF
   ctx.stream.sclose()
+  JS_FreeContext(jsctx)
   # Clean up when the main process crashed.
   discard kill(0, cint(SIGTERM))
   quit(0)

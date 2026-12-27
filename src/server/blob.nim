@@ -103,11 +103,14 @@ proc swrite*(w: var PacketWriter; blob: Blob) =
   if blob.size > 0:
     w.writeData(blob.buffer, blob.size)
 
-proc sread*(r: var PacketReader; blob: var Blob): PacketCode =
+proc sread*(r: var PacketReader; blob: var Blob; ctx: JSContext): PacketCode =
   var isWebFile: bool
   ?r.sread(isWebFile)
-  blob = if isWebFile: (jsNew WebFileObj()).asBlob else: jsNew BlobObj()
-  #TODO allocation error
+  blob = if isWebFile:
+    (ctx.jsNew WebFileObj()).asBlob
+  else:
+    ctx.jsNew BlobObj()
+  #TODO handle OOM (but really this shouldn't exist at all)
   chaAssert blob != nil
   if isWebFile:
     let file = WebFile(blob)

@@ -488,7 +488,8 @@ proc checkRefresh(bc: BufferContext; handle: PagerHandle): CheckRefreshResult
   let element = bc.document.findMetaRefresh()
   if element == nil:
     return (n: -1, url: URL(nil))
-  return parseRefresh(element.asElement.attr(satContent), bc.document.url)
+  return parseRefresh(element.asElement.attr(satContent), bc.window.realm,
+    bc.document.url)
 
 proc hasTask(handle: PagerHandle; cmd: BufferCommand): bool =
   return handle.tasks[cmd] != 0
@@ -656,7 +657,8 @@ proc updateHover(bc: BufferContext; handle: PagerHandle;
   move(hover)
 
 proc rewind(bc: BufferContext; data: InputData; offset: uint64): bool =
-  let url = parseURL0(initStrM("cache:", data.cacheId, '?', offset))
+  let ctx = bc.window.realm
+  let url = parseURL0(initStrM("cache:", data.cacheId, '?', offset), ctx)
   let response = bc.loader.doRequest(bc.window.realm.newRequest(url))
   if response.stream == nil:
     return false
@@ -698,10 +700,11 @@ proc removePagerHandle(bc: BufferContext; handle: PagerHandle): bool =
 
 proc cloneCmd(bc: BufferContext; handle: PagerHandle; r: var PacketReader;
     packetid: int): CommandResult =
-  var newurl: URL
-  r.assert(r.sread(newurl))
+  var newurls: Str
+  r.assert(r.sread(newurls))
   let pstream = newPosixStream(r.recvFd().get)
   bc.addPagerHandle(pstream)
+  let newurl = parseURL0(newurls, bc.window.realm)
   let target = bc.document.findAnchor(newurl.hash)
   bc.document.setTarget(target)
   handle.stream.withPacketWriterReturnEOF w:
@@ -970,7 +973,7 @@ proc evalJSURL(bc: BufferContext; url: URL; contentType: Str): URL =
   if code == fjErr:
     return URL(nil)
   # Navigate to result.
-  return parseURL0(initStrM("data:", contentType, ',', res))
+  return parseURL0(initStrM("data:", contentType, ',', res), ctx)
 
 # like submitForm, but also executes JS; use it on click only
 proc submitFormClick(bc: BufferContext; form: HTMLFormElement;
@@ -1732,7 +1735,7 @@ proc runBuffer(bc: BufferContext) =
       bc.window.realm.logPromises(chaStderr)
       bc.maybeReshape(suppressFouc = true)
 
-proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
+proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; urls: sink Str;
     attrs: WindowAttributes; ishtml: bool; charsetStack: sink seq[Charset];
     loaderStream, pstream, istream: sink PosixStream; pid, cacheId: int;
     contentType: sink Str; linkHintChars: sink seq[uint32];
@@ -1744,7 +1747,7 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
   var ctx: JSContext
   block:
     let loader = newFileLoader(pid, loaderStream)
-    let url = move(url) # so the leak check works
+    let urls = move(urls)
     let needsBOMSniff = config.charsetOverride == csUnknown
     let bc = BufferContext(
       attrs: attrs,
@@ -1766,6 +1769,10 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; url: sink URL;
       discard chaStderr.writeLine("failed to initialize window")
       if ctx != nil:
         discard chaStderr.writeLine(ctx.getExceptionMsg())
+      quit(1)
+    let url = parseURL0(urls, ctx)
+    if url == nil:
+      discard chaStderr.writeLine(ctx.getExceptionMsg())
       quit(1)
     bc.window = newWindow(
       ctx,

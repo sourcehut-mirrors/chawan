@@ -121,27 +121,6 @@ template jsNew*[T](ctx: JSContext; x: T): JSRef[T] =
   mixin getClassID
   ctx.jsNewOf(x, getClassID(JSRef[T]))
 
-proc jsNew0(p: ptr pointer; class: JSClassID; size: csize_t) =
-  chaDebugAssert class != JS_INVALID_CLASS_ID
-  p[] = JS_NewForeignObjectRT(globalRuntime, class, size)
-
-template jsNew*[T](x: T): JSRef[T] =
-  ## Like jsNew, but does not take a context.  toJS will set the [[Realm]]
-  ## field to the invoking procedure's context instead.
-  mixin getClassID
-  var r: JSRef[T]
-  jsNew0(cast[ptr pointer](addr r), getClassID(JSRef[T]), csize_t(sizeof(T)))
-  if r != nil:
-    # Assign x to a temporary, copy it to the pointer, then inhibit its
-    # destruction.  Effectively this is the same as storing it there,
-    # but it avoids an unnecessary =destroy call.
-    var y = x
-    copyMem(cast[ptr T](r), addr y, sizeof(T))
-    # inhibit destroy
-    {.cast(raises: []).}:
-      wasMoved(y)
-  r
-
 template `==`*[T](t: typeof(nil); t2: JSRef[T]): bool =
   dotGet(ptr T, t2) == nil
 

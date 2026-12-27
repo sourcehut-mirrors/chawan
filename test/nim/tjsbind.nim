@@ -119,7 +119,7 @@ proc testGlobalObjects() =
   block:
     ?ctx.registerClass(PlanetDef)
     ?ctx.registerGlobalClass(EarthDef)
-    let earth = jsNew EarthObj()
+    let earth = ctx.jsNew EarthObj()
     ?ctx.setGlobal(earth)
     const code = str("assert(globalThis instanceof Earth)")
     let val = ctx.eval(code)
@@ -135,7 +135,7 @@ proc testInheritance() =
   ?ctx.registerGlobalClass(EarthDef)
   ?ctx.registerClass(MoonDef)
   block:
-    ?ctx.setGlobal(jsNew EarthObj())
+    ?ctx.setGlobal(ctx.jsNew EarthObj())
     const code = str("assert(globalThis instanceof Planet)")
     let val = ctx.eval(code)
     check not JS_IsException(val.vc)
@@ -150,8 +150,8 @@ proc testGetSet() =
     ?ctx.registerClass(PlanetDef)
     ?ctx.registerGlobalClass(EarthDef)
     ?ctx.registerClass(MoonDef)
-    let moon = jsNew MoonObj()
-    let earth = jsNew EarthObj(moon: moon, population: 1, name: str("Earth"))
+    let moon = ctx.jsNew MoonObj()
+    let earth = ctx.jsNew EarthObj(moon: moon, population: 1, name: str("Earth"))
     ?ctx.setGlobal(earth)
     const code = str("""
 globalThis.population = 8e9;
@@ -193,7 +193,7 @@ proc testFunctions() =
   ?ctx.registerGlobalClass(WindowDef)
   ?ctx.registerClass(ConsoleDef)
   block:
-    let window = jsNew WindowObj(console: jsNew ConsoleObj())
+    let window = ctx.jsNew WindowObj(console: ctx.jsNew ConsoleObj())
     ?ctx.setGlobal(window)
     const code = str("""
 console.log('Hello, world!')
@@ -215,8 +215,8 @@ type
 jsClassNameDef(JSFile, "File"):
   jsget JSFile, path
 
-  proc newJSFile(path: Str): JSFile {.jsctor.} =
-    jsNew JSFileObj(
+  proc newJSFile(ctx: JSContext; path: Str): JSFile {.jsctor.} =
+    ctx.jsNew JSFileObj(
       path: path,
       buffer: alloc(4096)
     )
@@ -256,7 +256,7 @@ proc testConstructors() =
   ?ctx.registerGlobalClass(WindowDef)
   ?ctx.registerClass(JSFileDef)
   block:
-    ?ctx.setGlobal(jsNew WindowObj())
+    ?ctx.setGlobal(ctx.jsNew WindowObj())
     const code = str("""
 assert(new File('/path/to/file') + '' == '[object File]')
   """)
@@ -272,7 +272,7 @@ proc testFunctionGetSet() =
   ?ctx.registerGlobalClass(WindowDef)
   ?ctx.registerClass(JSFileDef)
   block:
-    ?ctx.setGlobal(jsNew WindowObj())
+    ?ctx.setGlobal(ctx.jsNew WindowObj())
     const code = str("""
 const file = new File("/path/to/file");
 assert(file.path === "/path/to/file");
@@ -292,7 +292,7 @@ proc testStaticFunctions() =
   ?ctx.registerGlobalClass(WindowDef)
   ?ctx.registerClass(JSFileDef)
   block:
-    ?ctx.setGlobal(jsNew WindowObj())
+    ?ctx.setGlobal(ctx.jsNew WindowObj())
     const code = str("""
 assert(File.exists("doc/manual.md"));
     """)
@@ -507,7 +507,7 @@ proc testCursor() =
   block:
     let x = CursorTestRef(n: 1)
     block:
-      let obj = jsNew CursorTestObj()
+      let obj = ctx.jsNew CursorTestObj()
       obj.x = x
     let y = CursorTestRef(n: 2)
     check x.n == 1

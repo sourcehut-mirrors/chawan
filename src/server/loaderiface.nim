@@ -87,11 +87,11 @@ type
     lcTee
 
   LoaderClientConfig* = object
-    originURL*: URL
+    originURL*: Str
     originIp*: Str
     cookieJar*: CookieJar
     defaultHeaders*: HeaderList
-    proxy*: URL
+    proxy*: Str
     allowSchemes*: set[SchemeType]
     insecureSslNoVerify*: bool
     referrerPolicy*: ReferrerPolicy
@@ -395,7 +395,7 @@ proc addResponseModule*(ctx: JSContext): JSCode =
 proc getRedirect*(response: Response; request: Request): Request =
   if response.status in 301u16..303u16 or response.status in 307u16..308u16:
     let location = response.headers.getFirst(byteStr("Location")).toStr()
-    let url = parseURL0(location, request.url)
+    let url = parseURL0(location, response.realm, request.url)
     if url != nil:
       let status = response.status
       if status == 303 and request.httpMethod notin {hmGet, hmHead} or

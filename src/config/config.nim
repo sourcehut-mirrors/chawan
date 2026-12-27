@@ -1760,7 +1760,7 @@ proc parseURL(cp: var ConfigParser; x: var URL): Opt[void] =
   if cp.buf == "":
     x = URL(nil)
   else:
-    x = parseURL0(cp.buf.toOpenArray())
+    x = parseURL0(cp.buf.toOpenArray(), cp.ctx)
     if x == nil:
       return cp.err(initStrM("invalid URL ", cp.buf))
   ok()

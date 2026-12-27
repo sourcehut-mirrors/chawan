@@ -8,6 +8,7 @@ import io/chafile
 import io/dynstream
 import js/jsref
 import js/libregexp
+import js/quickjs
 import server/url
 import utils/assert
 import utils/chaos
@@ -637,8 +638,8 @@ proc findPrevMailcapEntry*(mailcap: Mailcap;
         return i
   return -1
 
-proc findResourceMut*(mailcap: Mailcap; typeBuf: var Str; outUrl: var URL;
-    netPathSeen, internalSeen, listSeen: var bool;
+proc findResourceMut*(mailcap: Mailcap; ctx: JSContext; typeBuf: var Str;
+    outUrl: var URL; netPathSeen, internalSeen, listSeen: var bool;
     resourceOnly, internal: bool): MailcapEntry =
   var url = outUrl
   var id = 0'u32
@@ -666,7 +667,7 @@ proc findResourceMut*(mailcap: Mailcap; typeBuf: var Str; outUrl: var URL;
         var canpipe: bool
         let cmd = unquoteCommand(entry.cmd, typeBuf, url.pathname, url,
           canpipe, shellQuote = false, uriparams = true)
-        url = parseURL0(cmd)
+        url = parseURL0(cmd, ctx)
         if url == nil:
           return nil
         typeBuf = initStrM(url.scheme, '/', typeBuf.after('/'))

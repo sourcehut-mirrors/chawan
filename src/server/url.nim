@@ -104,8 +104,8 @@ type
     s*: Str
 
 # Forward declarations
-proc parseURL0*(input: openArray[char]; base = URL(nil); charset = csUtf8): URL
-proc parseURL0*(input: Str; base = URL(nil); charset = csUtf8): URL
+proc parseURL0*(input: Str; ctx: JSContext; base = URL(nil);
+  charset = csUtf8): URL
 proc host*(url: URL): Str
 proc toStr*(url: URL): Str
 proc toStr*(params: URLSearchParams): Str
@@ -118,13 +118,13 @@ proc swrite*(w: var PacketWriter; url: URL) =
   else:
     w.swrite(str(""))
 
-proc sread*(r: var PacketReader; url: var URL): PacketCode =
+proc sread*(r: var PacketReader; url: var URL; ctx: JSContext): PacketCode =
   var s: Str
   ?r.sread(s)
   if s == "":
     url = URL(nil)
   else:
-    url = parseURL0(s)
+    url = parseURL0(s, ctx)
   ok()
 
 # -1 if not special
@@ -1170,8 +1170,9 @@ proc parseURLImpl(input: openArray[char]; base, url: URL;
     url.hash = hash.toStr()
   return state
 
-proc parseURL0*(input: openArray[char]; base = URL(nil); charset = csUtf8): URL =
-  let url = jsNew URLObj(port: -1)
+proc parseURL0*(input: openArray[char]; ctx: JSContext; base = URL(nil);
+    charset = csUtf8): URL =
+  let url = ctx.jsNew URLObj(port: -1)
   if url != nil:
     const NoStrip = AllChars - C0Controls - {' '}
     var starti = input.find(NoStrip)
@@ -1187,8 +1188,9 @@ proc parseURL0*(input: openArray[char]; base = URL(nil); charset = csUtf8): URL 
       discard
   return url
 
-proc parseURL0*(input: Str; base = URL(nil); charset = csUtf8): URL =
-  parseURL0(input.toOpenArray(), base, charset)
+proc parseURL0*(input: Str; ctx: JSContext; base = URL(nil); charset = csUtf8):
+    URL =
+  parseURL0(input.toOpenArray(), ctx, base, charset)
 
 proc parseURL1(input: openArray[char]; url: URL; state: URLState) =
   discard input.parseURLImpl(base = URL(nil), url, state, override = true,
@@ -1196,7 +1198,7 @@ proc parseURL1(input: openArray[char]; url: URL; state: URLState) =
 
 proc parseJSURL*(ctx: JSContext; s: Str; base = URL(nil)):
     Opt[URL] =
-  let url = parseURL0(s.toOpenArray(), base)
+  let url = parseURL0(s.toOpenArray(), ctx, base)
   if url == nil:
     JS_ThrowTypeError(ctx, "%s is not a valid URL", s.toCStringConst())
     return err()
@@ -1221,7 +1223,7 @@ proc cloneInto(a, b: URL) =
   b.hash = a.hash
 
 proc newURL*(url: URL): URL =
-  let url2 = jsNew URLObj()
+  let url2 = url.realm.jsNew URLObj()
   if url2 != nil:
     url.cloneInto(url2)
   url2
@@ -1415,7 +1417,7 @@ proc origin*(url: URL): Origin =
   case url.schemeType
   of stBlob:
     #TODO
-    let pathURL = parseURL0(url.pathname)
+    let pathURL = parseURL0(url.pathname, url.realm)
     if pathURL == nil:
       return Origin(t: otOpaque, s: url.toStr())
     return pathURL.origin
@@ -1491,7 +1493,7 @@ jsClassPublicDef(URL):
     buf.toStr()
 
   proc setHref(ctx: JSContext; url: URL; s: Str) {.jsfset: "href".} =
-    let purl = parseURL0(s)
+    let purl = parseURL0(s, ctx)
     if purl != nil:
       purl.cloneInto(url)
     else:

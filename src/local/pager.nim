@@ -204,6 +204,7 @@ proc onReadCookieStream(response: Response; opaque: RootRef) =
   const BufferSize = 4096
   let opaque = CookieStreamOpaque(opaque)
   let pager = opaque.pager
+  let realm = pager.realm
   while true:
     let olen = opaque.buffer.len
     opaque.buffer.setLenUninit(olen + BufferSize)
@@ -231,7 +232,7 @@ proc onReadCookieStream(response: Response; opaque: RootRef) =
       headers.add(opaque.buffer.substr(i, j - 1).asByteString)
       i = j + 1
     let cookieJar = pager.cookieJars.getOrDefault(jarId.toOpenArray())
-    let url = parseURL0(urls)
+    let url = parseURL0(urls, realm)
     let persist = persists != "0"
     if cookieJar == nil or url == nil or persist and persists != "1":
       pager.alert(str("Error: received wrong set-cookie notification"))
@@ -731,14 +732,15 @@ proc loadCachedImage2(env: CachedImageEnv; response: Response) =
   if cachedImage.state == cisCanceled:
     loader.removeCachedItem(cacheId)
     return
-  let headers = response.realm.newHeaders(hgRequest, @{
+  let realm = pager.realm
+  let headers = realm.newHeaders(hgRequest, @{
     byteStr("Cha-Image-Dimensions"):
       initDimsHeader(cachedImage.width, cachedImage.height)
   })
   var url: URL
   case pager.term.imageMode
   of imSixel:
-    url = parseURL0("img-codec+x-sixel:encode")
+    url = parseURL0("img-codec+x-sixel:encode", realm)
     headers.add(byteStr("Cha-Image-Sixel-Halfdump"), byteStr("1"))
     headers.add(byteStr("Cha-Image-Sixel-Palette"),
       uint32(pager.term.sixelRegisterNum).toStr().asByteString)
@@ -747,10 +749,10 @@ proc loadCachedImage2(env: CachedImageEnv; response: Response) =
     headers.add(byteStr("Cha-Image-Crop-Width"),
       cachedImage.dispw.toStr().asByteString)
   of imKitty:
-    url = parseURL0("img-codec+png:encode")
+    url = parseURL0("img-codec+png:encode", realm)
   of imNone:
     chaAssert false
-  let request = response.realm.newRequest(
+  let request = realm.newRequest(
     url,
     httpMethod = hmPost,
     headers = headers,
@@ -786,12 +788,13 @@ proc loadCachedImage0(opaque: RootRef; response: Response) =
     return
   # resize
   # use a temp file, so that img-resize can mmap its output
-  let headers = response.realm.newHeaders(hgRequest, @{
+  let realm = pager.realm
+  let headers = realm.newHeaders(hgRequest, @{
     byteStr("Cha-Image-Dimensions"): initDimsHeader(bmp.width, bmp.height),
     byteStr("Cha-Image-Target-Dimensions"):
       initDimsHeader(cachedImage.width, cachedImage.height)
   })
-  let request = response.realm.newRequest(
+  let request = realm.newRequest(
     str("cgi-bin:resize"),
     httpMethod = hmPost,
     headers = headers,
@@ -1137,11 +1140,12 @@ proc applySiteconf(pager: Pager; ctx: JSContext; url: URL;
   flags.toggleIf(bifVisited, pager.config{"visited"})
   flags.toggleIf(bifAskDownloadDir, pager.config{"askDownloadDir"})
   flags.toggleIf(bifRefererFrom, pager.config{"refererFrom"})
+  let proxy = pager.config{"proxy"}
   loaderConfig = LoaderClientConfig(
-    originURL: url,
+    originURL: url.toStr(),
     defaultHeaders: pager.config{"defaultHeaders"}.toList(),
     cookiejar: nil,
-    proxy: pager.config{"proxy"},
+    proxy: if proxy != nil: proxy.toStr() else: str(""),
     allowSchemes: {stData, stCache, stStream},
     cookieMode: pager.config{"cookie"},
     insecureSslNoVerify: false
@@ -1208,7 +1212,7 @@ proc applySiteconf(pager: Pager; ctx: JSContext; url: URL;
         result.charsets = e.charsetSeq
       of cocURL:
         chaAssert e.opt == coProxy
-        loaderConfig.proxy = e.url
+        loaderConfig.proxy = e.url.toStr()
       of cocHeaders:
         chaAssert e.opt == coDefaultHeaders
         let init = e.headers
@@ -1260,7 +1264,7 @@ proc createPipe(pager: Pager): (PosixStream, PosixStream) =
   return (newPosixStream(pipefds[0]), newPosixStream(pipefds[1]))
 
 proc addConsoleFile(pager: Pager): Opt[ChaFile] =
-  let url = parseURL0("stream:console")
+  let url = parseURL0("stream:console", pager.realm)
   let ps = pager.loader.addPipe(url.pathname)
   if ps == nil:
     return err()
@@ -1572,9 +1576,10 @@ proc runMailcap(pager: Pager; init: BufferInit; entry: MailcapEntry):
       # kind of a hack; we aren't modifying contentType here because
       # that would break reload.
       init.shortContentType = str("text/x-ansi")
-    let url = parseURL0(initStrM("stream:", pid))
+    let realm = pager.realm
+    let url = parseURL0(initStrM("stream:", pid), realm)
     pager.loader.passFd(url.pathname, pins.fd)
-    let response = pager.loader.doRequest(pager.realm.newRequest(url))
+    let response = pager.loader.doRequest(realm.newRequest(url))
     if mfNeedsstyle in entry.flags or isansi:
       # ansi always needs styles
       init.config.styling = true
@@ -1635,9 +1640,10 @@ proc runBrowsecap(pager: Pager; init: BufferInit; entry: MailcapEntry):
       # kind of a hack; we aren't modifying contentType here because
       # that would break reload.
       init.shortContentType = str("text/x-ansi")
-    let url = parseURL0(initStrM("stream:", pid))
+    let realm = pager.realm
+    let url = parseURL0(initStrM("stream:", pid), realm)
     pager.loader.passFd(url.pathname, pins.fd)
-    let response = pager.loader.doRequest(pager.realm.newRequest(url))
+    let response = pager.loader.doRequest(realm.newRequest(url))
     if mfNeedsstyle in entry.flags or isansi:
       # ansi always needs styles
       init.config.styling = true
@@ -1727,7 +1733,7 @@ proc handleRead(pager: Pager; ctx: JSContext; data: BufferInitData): JSValue =
             var dummy: bool
             let cmd = unquoteCommand(entry.cmd, init.contentType, url.pathname,
               url, dummy, shellQuote = false, uriparams = true)
-            let url2 = parseURL0(cmd)
+            let url2 = parseURL0(cmd, ctx)
             if url2 != nil:
               let redirect = ctx.newRequest(url2, init.request.httpMethod,
                 body = init.request.body)
@@ -2484,7 +2490,7 @@ jsClassDef(Pager):
     return JS_DupValue(ctx, arg0)
 
   # private
-  proc getHistoryURL(pager: Pager): URL {.jsfunc.} =
+  proc getHistoryURL(ctx: JSContext; pager: Pager): URL {.jsfunc.} =
     let tmpf = pager.getTempFile()
     discard unlink(tmpf.toCString())
     let ps = newPosixStream(tmpf, O_WRONLY or O_CREAT or O_EXCL, 0o600)
@@ -2494,7 +2500,7 @@ jsClassDef(Pager):
     let hist = pager.lineHist[lmLocation]
     if hist.write(ps, sync = false, reverse = true).isErr:
       pager.alert(str("failed to write history"))
-    return parseURL0(initStrM("file:", tmpf))
+    return parseURL0(initStrM("file:", tmpf), ctx)
 
   # private
   proc showConsole(pager: Pager; ctx: JSContext) =

@@ -149,6 +149,7 @@ type
     startTime: int64
 
   LoaderContext = object
+    jsctx: JSContext # dummy JSContext
     pid: int
     pagerClient: ClientHandle
     forkStream: PosixStream # handle to the fork server
@@ -894,11 +895,17 @@ proc findItem(authMap: seq[AuthItem]; origin: Origin): AuthItem =
 
 proc includeCredentials(config: LoaderClientConfig; request: RawRequest;
     url: URL): bool =
-  return request.credentials == cmInclude or
-    request.credentials == cmSameOrigin and (config.originURL == nil or
-      url.origin.isSameOrigin(config.originURL.origin))
+  if request.credentials == cmInclude:
+    return true
+  if request.credentials != cmSameOrigin:
+    return false
+  if config.originURL == "": # pager
+    return true
+  let originURL = parseURL0(config.originURL, url.realm)
+  return url.origin.isSameOrigin(originURL.origin)
 
-proc findAuth(client: ClientHandle; request: RawRequest; url: URL): AuthItem =
+proc findAuth(client: ClientHandle; ctx: LoaderContext; request: RawRequest;
+    url: URL): AuthItem =
   if not request.headers.contains(byteStr("Authorization")) and
       client.config.includeCredentials(request, url):
     if request.urlCredentials and url.includesCredentials():
@@ -948,8 +955,8 @@ proc setupEnv(env: var seq[EnvVar]; request: RawRequest; contentLen: int;
     else:
       env.add((str("CONTENT_TYPE"), move(contentType)))
     env.add((str("CONTENT_LENGTH"), contentLen.toStr()))
-  if config.proxy != nil:
-    env.add((str("ALL_PROXY"), config.proxy.toStr()))
+  if config.proxy != "":
+    env.add((str("ALL_PROXY"), config.proxy))
   if config.insecureSslNoVerify:
     env.add((str("CHA_INSECURE_SSL_NO_VERIFY"), str("1")))
   if config.originIp != "":
@@ -977,7 +984,8 @@ proc writeBody(ctx: var LoaderContext; ostream, istream2: PosixStream;
   of rbtCache:
     if ostream != nil:
       let handle = ctx.newInputHandle(ostream, client,
-        parseURL0("cache:/dev/null"), credentials = false, suspended = false)
+        parseURL0("cache:/dev/null", ctx.jsctx), credentials = false,
+        suspended = false)
       handle.stream = istream2
       ostream.setBlocking(false)
       ctx.loadStreamRegular(handle, cachedHandle)
@@ -1426,7 +1434,8 @@ proc loadGetCookie(ctx: var LoaderContext; client: ClientHandle;
   let output = handle.output
   let cookieJar = client.config.cookieJar
   if cookieJar != nil:
-    let s = cookieJar.serialize(client.config.originURL, http = false)
+    let originURL = parseURL0(client.config.originURL, ctx.jsctx)
+    let s = cookieJar.serialize(originURL, http = false)
     if s.len > 0:
       let buffer = newLoaderBuffer(s.toOpenArray())
       var dummy: seq[OutputHandle] = @[]
@@ -1447,10 +1456,10 @@ proc loadSetCookie(ctx: var LoaderContext; client: ClientHandle;
     for it in request.headers:
       if it.name.equalsIgnoreCase("Set-Cookie"):
         cookies.add(it.value)
-    let url = client.config.originURL
-    cookieJar.setCookie(cookies, url, persist = false, http = false)
+    let originURL = parseURL0(client.config.originURL, ctx.jsctx)
+    cookieJar.setCookie(cookies, originURL, persist = false, http = false)
     if ctx.cookieStream != nil:
-      ctx.updateCookies(cookieJar, url, output.owner, cookies)
+      ctx.updateCookies(cookieJar, originURL, output.owner, cookies)
   ctx.finishOutputSend(output)
 
 proc loadXChaCookie(ctx: var LoaderContext; client: ClientHandle;
@@ -1473,13 +1482,13 @@ proc loadResource(ctx: var LoaderContext; client: ClientHandle;
   var netPathSeen = false
   var internalSeen = false
   var listSeen = false
-  let entry = ctx.browsecap.findResourceMut(typeBuf, request.url,
+  let entry = ctx.browsecap.findResourceMut(ctx.jsctx, typeBuf, request.url,
     netPathSeen, internalSeen, listSeen, resource, request.internal)
   if entry != nil and mfCgioutput in entry.flags:
     var path: Str
     var argv: seq[Str]
     var env: seq[EnvVar]
-    let auth = client.findAuth(request, request.url)
+    let auth = client.findAuth(ctx, request, request.url)
     let res = parseCGICommand(entry.cmd, typeBuf, request.url, path, argv, env)
     if res.isOk:
       var cmd: Str
@@ -1543,15 +1552,16 @@ proc loadResource(ctx: var LoaderContext; client: ClientHandle;
     else:
       ctx.rejectHandleClose(handle, ceUnknownScheme)
 
-proc setupRequestDefaults(request: var RawRequest; config: LoaderClientConfig;
-    credentials: bool) =
+proc setupRequestDefaults(request: var RawRequest; ctx: JSContext;
+    config: LoaderClientConfig; credentials: bool) =
   for it in config.defaultHeaders:
     request.headers.addIfNotFound(it.name, it.value)
   if config.cookieJar != nil and credentials:
     let cookie = config.cookieJar.serialize(request.url, http = true)
     if cookie != "":
       request.headers.addIfNotFound(byteStr("Cookie"), cookie.asByteString)
-  request.headers.setupReferrer(config.originURL, request.url,
+  let originURL = parseURL0(config.originURL, ctx)
+  request.headers.setupReferrer(ctx, originURL, request.url,
     request.hasReferrer, config.referrerPolicy)
 
 proc load(ctx: var LoaderContext; request: var RawRequest;
@@ -1569,29 +1579,30 @@ proc load(ctx: var LoaderContext; request: var RawRequest;
   if not fail:
     let stream = newPosixStream(pipev[1])
     stream.setBlocking(false)
+    let originURL = parseURL0(config.originURL, ctx.jsctx)
     let credentials = config.includeCredentials(request, request.url)
     let handle = ctx.newInputHandle(stream, client, request.url, credentials)
     if config.allowSchemes != {SchemeType.low..SchemeType.high} and
-        request.url.scheme != config.originURL.scheme and
+        request.url.scheme != originURL.scheme and
         request.url.schemeType notin config.allowSchemes and
         not request.url.scheme.startsWith("img-codec+"):
       ctx.rejectHandle(handle, ceDisallowedURL)
     else:
-      request.setupRequestDefaults(config, credentials)
+      request.setupRequestDefaults(ctx.jsctx, config, credentials)
       ctx.loadResource(client, config, request, handle, resource)
   cmdrDone
 
 proc loadCmd(ctx: var LoaderContext; client: ClientHandle; r: var PacketReader):
     CommandResult =
   var request: RawRequest
-  r.assert(r.sread(request))
+  r.assert(r.sread(request, ctx.jsctx))
   ctx.load(request, client, client.config, resource = true)
 
 proc loadConfigCmd(ctx: var LoaderContext; client: ClientHandle;
     r: var PacketReader): CommandResult =
   var request: RawRequest
   var config: LoaderClientConfig
-  r.assert(r.sread(request))
+  r.assert(r.sread(request, ctx.jsctx))
   r.assert(r.sread(config))
   ctx.load(request, client, config, resource = false)
 
@@ -1632,7 +1643,8 @@ proc addClientCmd(ctx: var LoaderContext; rclient: ClientHandle;
       ctx.register(client)
       ctx.put(client)
       if ctx.authMap.len > 0:
-        let origin = config.originURL.authOrigin
+        let originURL = parseURL0(config.originURL, ctx.jsctx)
+        let origin = originURL.authOrigin
         for it in ctx.authMap:
           if it.origin.isSameOrigin(origin):
             client.authMap.add(it)
@@ -1821,8 +1833,9 @@ proc teeCmd(ctx: var LoaderContext; rclient: ClientHandle; r: var PacketReader):
 
 proc addAuthCmd(ctx: var LoaderContext; rclient: ClientHandle;
     r: var PacketReader): CommandResult =
-  var url: URL
-  r.assert(r.sread(url))
+  var urls: Str
+  r.assert(r.sread(urls))
+  let url = parseURL0(urls, ctx.jsctx)
   let origin = url.authOrigin
   let item = ctx.authMap.findItem(origin)
   if item != nil:
@@ -2033,11 +2046,12 @@ proc loaderLoop(ctx: var LoaderContext) =
     ctx.finishCycle()
   ctx.exitLoader()
 
-proc runFileLoader*(rt: JSRuntime; config: LoaderConfig;
+proc runFileLoader*(jsctx: JSContext; config: LoaderConfig;
     stream, forkStream: PosixStream; pagerPid: int;
     pagerConfig: LoaderClientConfig; browsecap: Mailcap) =
   var ctx {.global.}: LoaderContext
   ctx = LoaderContext(
+    jsctx: jsctx,
     config: config,
     pid: int(getpid()),
     forkStream: forkStream,

@@ -527,7 +527,7 @@ proc url(location: Location): URL =
   let document = location.document
   if document != nil:
     return getDocumentURL(document)
-  return parseURL0("about:blank")
+  return parseURL0("about:blank", Window(location).realm)
 
 #TODO CORS (SecurityError)
 jsClassRaw(LocationDef, "Location"):

@@ -275,7 +275,7 @@ proc newChaDOMBuilder(url: URL; window: Window; confidence: CharsetConfidence;
 proc parseHTMLFragment(element: Element; s: openArray[char]): seq[Node]
     {.exportc: "cha_$1".} =
   let realm = element.realm
-  let url = parseURL0("about:blank")
+  let url = parseURL0("about:blank", realm)
   let builder = newChaDOMBuilder(url, Window(nil), ccIrrelevant, realm,
     quirksMode = element.asNode.document.quirksMode)
   if builder == nil:
@@ -409,11 +409,14 @@ proc parseHTMLDocument*(ctx: JSContext; str: openArray[char]; url: URL):
   builder.finish()
   return builder.document
 
-jsClassRaw(DOMParserDef, "DOMParser"):
-  type DOMParser = distinct pointer
+type
+  DOMParserObj = object
 
-  proc newDOMParser*(ctx: JSContext; ctor: JSValueConst): JSValue {.jsctor2.} =
-    return JS_CreateFromConstructor(ctx, ctor, classDef.id)
+  DOMParser = JSRef[DOMParserObj]
+
+jsClassDef(DOMParser):
+  proc newDOMParser*(ctx: JSContext): DOMParser {.jsctor.} =
+    ctx.jsNew DOMParserObj()
 
   type DOMParserSupportedType = enum
     dtHtml = "text/html"
@@ -422,19 +425,20 @@ jsClassRaw(DOMParserDef, "DOMParser"):
     dtXml3 = "application/xhtml+xml"
     dtSvg = "image/svg+xml"
 
-  proc parseFromString*(ctx: JSContext; parser: DOMParser; str: DOMString;
+  proc parseFromString(parser: DOMParser; str: DOMString;
       t: DOMParserSupportedType): JSValue {.jsfunc.} =
+    let realm = parser.realm
     case t
     of dtHtml:
-      let window = ctx.getWindow()
+      let window = realm.getGlobal()
       let url = if window.document != nil:
         window.document.url
       else:
-        parseURL0("about:blank")
-      let document = ctx.parseHTMLDocument(str.toOpenArray(), url)
-      return ctx.toJSNew(document)
+        parseURL0("about:blank", realm)
+      let document = realm.parseHTMLDocument(str.toOpenArray(), url)
+      return realm.toJSNew(document)
     else:
-      return JS_ThrowInternalError(ctx, "XML parsing is not supported yet")
+      return JS_ThrowInternalError(realm, "XML parsing is not supported yet")
 
 proc addHTMLModule*(ctx: JSContext): JSCode =
   ctx.registerClass(DOMParserDef)

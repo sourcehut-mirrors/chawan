@@ -1282,17 +1282,17 @@ proc loadImage0(opaque: RootRef; response: Response) =
     if i >= 0:
       subtype = window.imageTypes[i].subtype
   cachedURL.cacheId = window.loader.addCacheFile(response.outputId)
-  let url = parseURL0(initStrM("img-codec+", subtype, ":decode"))
+  let realm = window.realm
+  let url = parseURL0(initStrM("img-codec+", subtype, ":decode"), realm)
   if url == nil:
     window.loader.close(response)
     window.imageLoaded()
     return
-  let ctx = window.realm
-  let headers = ctx.newHeaders(hgRequest, @{
+  let headers = realm.newHeaders(hgRequest, @{
     byteStr("Cha-Image-Info-Only"): byteStr("1")
   })
   if headers != nil:
-    let request = ctx.newRequest(
+    let request = realm.newRequest(
       url,
       httpMethod = hmPost,
       headers = headers,
@@ -3624,8 +3624,10 @@ proc baseURL*(document: Document): URL =
     for base in document.asParentNode.elementDescendants(ttBase):
       let u = base.asElement.findAttr(satHref)
       if u != uint32.high:
+        let realm = document.realm
         let href = base.attrs[u].value
-        let url = parseURL0(href, document.fallbackBaseURL, document.charset)
+        let url = parseURL0(href, realm, document.fallbackBaseURL,
+          document.charset)
         if url != nil and url.schemeType notin {stData, stJavascript}:
           #TODO CSP
           document.internalBaseURL = url
@@ -3635,7 +3637,7 @@ proc baseURL*(document: Document): URL =
   return document.internalBaseURL
 
 proc parseURL0*(document: Document; s: Str): URL =
-  return parseURL0(s, document.baseURL, document.charset)
+  return parseURL0(s, document.realm, document.baseURL, document.charset)
 
 proc parseURL0Document(document: EventTarget; s: Str): URL {.
     exportc: "cha_$1".} =
@@ -3885,7 +3887,7 @@ jsClassPublicDef(Document):
 
   proc newDocument(ctx: JSContext): Document {.jsctor.} =
     let global = ctx.getWindow()
-    let url = parseURL0("about:blank")
+    let url = parseURL0("about:blank", ctx)
     if url == nil:
       return Document(nil)
     ctx.newDocument(url, global.document.origin)
@@ -4366,7 +4368,7 @@ jsClassRaw(DOMImplementationDef, "DOMImplementation"):
       namespace: CAtomNullable; qualifiedName: DOMStringEmpty;
       doctype = jsNull(DocumentType)): JSValue {.jsfunc.} =
     let realm = Document(implementation).realm
-    let url = parseURL0("about:blank")
+    let url = parseURL0("about:blank", realm)
     if url == nil:
       return JS_ThrowOutOfMemory(realm)
     let document = realm.jsNew XMLDocumentObj(
@@ -7280,9 +7282,10 @@ proc newAudio(ctx: JSContext; this_target: JSValueConst; argc: cint;
 jsClassDef(HTMLBaseElement):
   jsextends HTMLElementDef
 
-  proc href(base: HTMLBaseElement): Str {.jsfget.} =
+  proc href(ctx: JSContext; base: HTMLBaseElement): Str {.jsfget.} =
     let document = base.asNode.document
-    let url = parseURL0(base.asElement.attr(satHref), document.fallbackBaseURL)
+    let url = parseURL0(base.asElement.attr(satHref), ctx,
+      document.fallbackBaseURL)
     if url != nil:
       return url.toStr()
     return str("")
@@ -7375,7 +7378,7 @@ jsClassDef(HTMLCanvasElement):
     if not contentType.startsWith("image/") or this.bitmap.cacheId == 0:
       return
     let url = parseURL0(initStrM("img-codec+", contentType.after('/'),
-      ":encode"))
+      ":encode"), ctx)
     if url == nil:
       return
     let headers = ctx.newHeaders(hgRequest, @{
@@ -7745,7 +7748,7 @@ proc fetchExternalModuleGraph(element: HTMLScriptElement; ctx: JSContext;
     url,
     rdScript,
     options,
-    parseURL0("about:client"),
+    parseURL0("about:client", ctx),
     isTopLevel = true,
     onComplete = proc(element: HTMLScriptElement; res: ScriptResult) =
       if res.t == srtNull:

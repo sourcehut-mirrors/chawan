@@ -363,10 +363,11 @@ proc getReferrer*(prev, target: URL; policy: ReferrerPolicy): Str =
   of rpUnsafeURL:
     return initStrM(origin.toStr(), prev.pathname, prev.search)
 
-proc setupReferrer*(list: var HeaderList; originURL, target: URL;
-    hasReferrer: bool; referrerPolicy: ReferrerPolicy) =
+proc setupReferrer*(list: var HeaderList; ctx: JSContext;
+    originURL, target: URL; hasReferrer: bool;
+    referrerPolicy: ReferrerPolicy) =
   let n = list.lowerBound(byteStr("Referer"))
-  let url = parseURL0(list.getFirst(byteStr("Referer"), n).toStr())
+  let url = parseURL0(list.getFirst(byteStr("Referer"), n).toStr(), ctx)
   list.removeAll(byteStr("Referer"), n)
   if hasReferrer:
     let url = if url != nil: url else: originURL
@@ -407,7 +408,7 @@ proc getAll*(this: Headers; name: ByteString): ByteString =
 # url == nil => self
 type CheckRefreshResult* = tuple[n: int; url: URL]
 
-proc parseRefresh*(s: Str; baseURL: URL): CheckRefreshResult =
+proc parseRefresh*(s: Str; ctx: JSContext; baseURL: URL): CheckRefreshResult =
   var i = s.skipBlanks(0)
   let s0 = s.until(NonDigit, i)
   let x = parseUInt32(s0.toOpenArray(), allowSign = false)
@@ -438,7 +439,7 @@ proc parseRefresh*(s: Str; baseURL: URL): CheckRefreshResult =
   var j = s.high
   if q and i < s.len and s[^1] in {'"', '\''}:
     dec j
-  let url = parseURL0(s.substr(i, j), baseURL)
+  let url = parseURL0(s.substr(i, j), ctx, baseURL)
   if url == nil:
     n = -1
   return (n: -1, url: url)

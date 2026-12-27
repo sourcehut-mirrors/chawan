@@ -370,7 +370,7 @@ proc addAtRule(sheet: CSSStylesheet; atrule: CSSAtRule; base: URL;
       ?ctx.skipBlanksCheckHas()
       let tok = ctx.consume()
       let urls = ?ctx.parseURL(tok)
-      let url = parseURL0(urls, base)
+      let url = parseURL0(urls, base.realm, base)
       if url == nil:
         return err()
       var layer = layer

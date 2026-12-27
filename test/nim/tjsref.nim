@@ -24,22 +24,22 @@ type TestSeq = object
 proc `[]`(t: TestSeq; i: int): Test =
   t.s[i]
 
-proc testHooks() =
+proc testHooks(ctx: JSContext) =
   block:
-    let test = jsNew TestObj()
-    let other = jsNew TestObj()
+    let test = ctx.jsNew TestObj()
+    let other = ctx.jsNew TestObj()
     test.other = other
     other.other = test
   block:
-    let test = jsNew TestObj()
+    let test = ctx.jsNew TestObj()
     var other: array[1, Test]
-    other[0] = jsNew TestObj()
+    other[0] = ctx.jsNew TestObj()
     test.other = other[0]
     other[0].other = test
   block:
-    let test = jsNew TestObj()
+    let test = ctx.jsNew TestObj()
     var other = TestSeq(s: newSeq[Test](1))
-    other.s[0] = jsNew TestObj()
+    other.s[0] = ctx.jsNew TestObj()
     test.other = other[0].other
 
 type
@@ -52,23 +52,23 @@ type
 jsClassDef(TestCycle):
   discard
 
-proc testWeak() =
+proc testWeak(ctx: JSContext) =
   var weak: JSWeakRef[TestObj]
   block:
-    let test = jsNew TestObj()
+    let test = ctx.jsNew TestObj()
     weak = test.toWeak()
     check weak[] == test
   check weak[] == nil
   block:
-    let obj = jsNew TestCycleObj()
+    let obj = ctx.jsNew TestCycleObj()
     obj.a = obj
     obj.b = obj.toWeak()
     check obj.b[] == obj
   block:
-    let obj3 = jsNew TestCycleObj()
+    let obj3 = ctx.jsNew TestCycleObj()
     block:
-      let obj = jsNew TestCycleObj()
-      let obj2 = jsNew TestCycleObj(a: obj)
+      let obj = ctx.jsNew TestCycleObj()
+      let obj2 = ctx.jsNew TestCycleObj(a: obj)
       obj.a = obj2
       obj.b = obj2.toWeak()
       obj2.b = obj.toWeak()
@@ -83,12 +83,12 @@ proc testWeak() =
     check obj3.b[] == nil
   block:
     # own weak unset in finalizer
-    let obj = jsNew TestCycleObj()
+    let obj = ctx.jsNew TestCycleObj()
     obj.b = obj.toWeak()
   block:
     # own weak unset in finalizer (cycle collection)
-    let obj1 = jsNew TestCycleObj()
-    let obj2 = jsNew TestCycleObj()
+    let obj1 = ctx.jsNew TestCycleObj()
+    let obj2 = ctx.jsNew TestCycleObj()
     obj1.a = obj2
     obj2.a = obj1
     obj1.b = obj1.toWeak()
@@ -99,8 +99,8 @@ proc main() =
   let ctx = JS_NewContext(rt)
   check ctx.registerClass(TestDef) == fjOk
   check ctx.registerClass(TestCycleDef) == fjOk
-  testHooks()
-  testWeak()
+  testHooks(ctx)
+  testWeak(ctx)
   JS_FreeContext(ctx)
   rt.free()
   check count == 7

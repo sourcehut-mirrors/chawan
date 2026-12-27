@@ -259,7 +259,7 @@ jsClassDef(XMLHttpRequest):
       misc: varargs[JSValueConst]): Opt[void] {.jsfunc.} =
     let httpMethod = ?ctx.parseMethod(httpMethod)
     let global = ctx.getGlobal()
-    let parsedURL = parseURL0(url.toOpenArray(), global.document.baseURL)
+    let parsedURL = parseURL0(url.toOpenArray(), ctx, global.document.baseURL)
     if parsedURL == nil:
       JS_ThrowDOMException(ctx, "SyntaxError", "invalid URL")
       return err()
@@ -490,7 +490,7 @@ jsClassDef(XMLHttpRequest):
       of xhrtDocument:
         #TODO this is certainly not compliant
         let document = ctx.parseHTMLDocument(this.received.toOpenArray(),
-          parseURL0("about:blank"))
+          parseURL0("about:blank", ctx))
         ctx.toJSNew(document)
       of xhrtJSON:
         let buf = move(this.received).toStr() # need NUL-term

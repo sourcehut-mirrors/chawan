@@ -173,7 +173,7 @@ type
     case t*: ClickResultType
     of crtNone: discard
     of crtOpen:
-      open*: ref RawRequest
+      open*: Request
       contentType*: Str
     of crtReadArea, crtReadText, crtReadPassword, crtReadFile:
       prompt*: Str
@@ -451,7 +451,8 @@ proc applyResponse*(init: BufferInit; response: Response;
       init.charsetStack.add(DefaultCharset)
   init.charset = init.charsetStack[^1]
   let refresh = parseRefresh(
-    response.headers.getFirst(byteStr("Refresh")).toStr(), init.url)
+    response.headers.getFirst(byteStr("Refresh")).toStr(), init.realm,
+    init.url)
   init.refreshUrl = refresh.url
   init.refreshMillis = refresh.n
 
@@ -465,10 +466,6 @@ jsClassPublicDef(BufferInit):
   jsgetset BufferInit, width
   jsgetset BufferInit, height
   jsgetset BufferInit, loadInfo
-
-  proc mark(rt: JSRuntime; init: BufferInit; markFunc: JS_MarkFunc) {.jsmark.} =
-    rt.markObj(init.loaderConfig.originURL, markFunc)
-    rt.markObj(init.loaderConfig.proxy, markFunc)
 
   proc newBufferInit*(ctx: JSContext; url: URL; init: BufferInit): BufferInit
       {.jsctor.} =
@@ -680,14 +677,9 @@ const ClickResultReadLine* = {crtReadText, crtReadPassword, crtReadFile}
 proc initClickResult*(): ClickResult =
   ClickResult(t: crtNone)
 
-proc initClickResult(open: RawRequest; contentType = str("")): ClickResult =
-  let open2 = (ref RawRequest)()
-  open2[] = open
-  ClickResult(t: crtOpen, open: open2, contentType: contentType)
-
 proc initClickResult*(open: Request; contentType = str("")): ClickResult =
   if open != nil:
-    initClickResult(open.toRaw(), contentType)
+    initClickResult(open, contentType)
   else:
     initClickResult()
 
@@ -697,7 +689,8 @@ proc initClickResult*(options: seq[SelectOption]; selected: int):
     return initClickResult()
   return ClickResult(t: crtSelect, options: options, selected: selected)
 
-proc sread*(r: var PacketReader; x: var ClickResult): PacketCode =
+proc sread*(r: var PacketReader; x: var ClickResult; ctx: JSContext):
+    PacketCode =
   var t0: ClickResultType
   ?r.sread(t0)
   let t = t0
@@ -706,9 +699,9 @@ proc sread*(r: var PacketReader; x: var ClickResult): PacketCode =
   of crtOpen:
     var open: RawRequest
     var contentType: Str
-    ?r.sread(open)
+    ?r.sread(open, ctx)
     ?r.sread(contentType)
-    x = initClickResult(open, contentType)
+    x = initClickResult(ctx.newRequest(open), contentType)
   of crtReadArea, crtReadText, crtReadPassword, crtReadFile:
     var prompt: Str
     var value: Str
@@ -723,12 +716,23 @@ proc sread*(r: var PacketReader; x: var ClickResult): PacketCode =
     x = initClickResult(options, selected)
   ok()
 
+proc sread(r: var PacketReader; x: var CheckRefreshResult; ctx: JSContext):
+    PacketCode =
+  ?r.sread(x.n)
+  r.sread(x.url, ctx)
+
+proc sread(r: var PacketReader; x: var GotoAnchorResult; ctx: JSContext):
+    PacketCode =
+  ?r.sread(x.x)
+  ?r.sread(x.y)
+  r.sread(x.focus, ctx)
+
 proc swrite*(w: var PacketWriter; x: ClickResult) =
   w.swrite(x.t)
   case x.t
   of crtNone: discard
   of crtOpen:
-    w.swrite(x.open[])
+    w.swrite(x.open)
     w.swrite(x.contentType)
   of crtReadArea, crtReadText, crtReadPassword, crtReadFile:
     w.swrite(x.prompt)
@@ -745,10 +749,7 @@ proc toJS(ctx: JSContext; x: ClickResult): JSValue =
   case x.t
   of crtNone: discard
   of crtOpen:
-    let open = ctx.newRequest(x.open[])
-    if open == nil:
-      return JS_EXCEPTION
-    ?ctx.definePropertyConvert(obj, jstOpen, open)
+    ?ctx.definePropertyConvert(obj, jstOpen, x.open)
     ?ctx.definePropertyConvert(obj, jstContentType, x.contentType)
   of crtSelect:
     ?ctx.definePropertyConvert(obj, jstSelected, x.selected)
@@ -847,6 +848,13 @@ proc getFromStream[T](ctx: JSContext; iface: BufferInterface;
     return iface.throwMalformedPacket(ctx)
   return ctx.toJS(res)
 
+proc getFromStreamWithCtx[T](ctx: JSContext; iface: BufferInterface;
+    r: var PacketReader): JSValue =
+  var res: T
+  if r.sread(res, ctx).isErr:
+    return iface.throwMalformedPacket(ctx)
+  return ctx.toJS(res)
+
 proc addPromise(ctx: JSContext; iface: BufferInterface; get: GetValueProc):
     JSValue =
   var resolve: JSCallback
@@ -870,6 +878,9 @@ proc addPromise(iface: BufferInterface; get: GetValueProc) =
 
 proc addPromise[T](ctx: JSContext; iface: BufferInterface): JSValue =
   return ctx.addPromise(iface, getFromStream[T])
+
+proc addPromiseWithCtx[T](ctx: JSContext; iface: BufferInterface): JSValue =
+  return ctx.addPromise(iface, getFromStreamWithCtx[T])
 
 proc addEmptyPromise(ctx: JSContext; iface: BufferInterface): JSValue =
   return ctx.addPromise(iface, nil)
@@ -1380,7 +1391,7 @@ jsClassPublicDef(BufferInterface):
       return ctx.toJS((n: refreshMillis, url: move(iface.init.refreshUrl)))
     ctx.withPacketWriter iface, bcCheckRefresh, w:
       discard
-    return addPromise[CheckRefreshResult](ctx, iface)
+    return addPromiseWithCtx[CheckRefreshResult](ctx, iface)
 
   proc click(ctx: JSContext; iface: BufferInterface; x, y, n: int): JSValue {.
       jsfunc.} =
@@ -1388,7 +1399,7 @@ jsClassPublicDef(BufferInterface):
       w.swrite(x)
       w.swrite(y)
       w.swrite(n)
-    return addPromise[ClickResult](ctx, iface)
+    return addPromiseWithCtx[ClickResult](ctx, iface)
 
   proc contextMenu(ctx: JSContext; iface: BufferInterface; cursorx, cursory: int):
       JSValue {.jsfunc.} =
@@ -1528,7 +1539,7 @@ jsClassPublicDef(BufferInterface):
       w.swrite(anchor.toOpenArray())
       w.swrite(autofocus)
       w.swrite(target)
-    return addPromise[GotoAnchorResult](ctx, iface)
+    return addPromiseWithCtx[GotoAnchorResult](ctx, iface)
 
   proc load(ctx: JSContext; iface: BufferInterface): JSValue {.jsfunc.} =
     ctx.withPacketWriter iface, bcLoad, w:
@@ -1543,13 +1554,13 @@ jsClassPublicDef(BufferInterface):
       w.swrite(fd != -1)
       if blob != nil:
         w.sendFd(fd)
-    return addPromise[ClickResult](ctx, iface)
+    return addPromiseWithCtx[ClickResult](ctx, iface)
 
   proc select(ctx: JSContext; iface: BufferInterface; selected: int32): JSValue
       {.jsfunc.} =
     ctx.withPacketWriter iface, bcSelect, w:
       w.swrite(selected)
-    return addPromise[ClickResult](ctx, iface)
+    return addPromiseWithCtx[ClickResult](ctx, iface)
 
   proc setStyleSet(ctx: JSContext; iface: BufferInterface; styling: bool;
       title: Str): JSValue {.jsfunc.} =
@@ -1575,7 +1586,7 @@ jsClassPublicDef(BufferInterface):
     ctx.withPacketWriter iface, bcSubmitForm, w:
       w.swrite(x)
       w.swrite(y)
-    return addPromise[ClickResult](ctx, iface)
+    return addPromiseWithCtx[ClickResult](ctx, iface)
 
   proc toggleImages(ctx: JSContext; iface: BufferInterface): JSValue
       {.jsfunc.} =

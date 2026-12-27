@@ -70,13 +70,13 @@ jsClassDef(ResizeObserver):
 proc normalizeModuleName(ctx: JSContext; baseName, name: cstringConst;
     opaque: pointer): cstring {.cdecl.} =
   let sname = cstring(name).toStr()
-  let url = parseURL0(sname)
+  let url = parseURL0(sname, ctx)
   if url != nil:
     return js_strdup(ctx, name)
   if name[0] == '.' and name[1] == '.' and name[2] == '/' or
       name[0] == '.' and name[1] == '/' or
       name[0] == '/':
-    let url = parseURL0(sname, parseURL0(cstring(baseName).toStr()))
+    let url = parseURL0(sname, ctx, parseURL0(cstring(baseName).toStr(), ctx))
     if url != nil:
       let surl = url.toStr()
       return js_strdup(ctx, surl.toCStringConst)
@@ -88,7 +88,7 @@ proc loadJSModule(ctx: JSContext; moduleName: cstringConst; opaque: pointer):
     JSModuleDef {.cdecl.} =
   let window = ctx.getWindow()
   let name = cstring(moduleName).toStr()
-  let url = parseURL0(name)
+  let url = parseURL0(name, ctx)
   if url == nil:
     JS_ThrowTypeError(ctx, "invalid URL: %s", moduleName)
     return nil
@@ -284,7 +284,7 @@ proc newClient*(ctx: JSContext; loader: FileLoader): Window =
   # global object in the pager
   if ctx.addWindow().isErr or ctx.addURLModule().isErr:
     return Window(nil)
-  let url = parseURL0("about:blank")
+  let url = parseURL0("about:blank", ctx)
   if url == nil:
     JS_ThrowOutOfMemory(ctx)
     return Window(nil)

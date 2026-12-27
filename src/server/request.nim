@@ -179,7 +179,8 @@ proc swrite*(w: var PacketWriter; part: FormDataEntry) =
   else:
     w.swrite(part.value)
 
-proc sread*(r: var PacketReader; part: var FormDataEntry): PacketCode =
+proc sread(r: var PacketReader; part: var FormDataEntry; ctx: JSContext):
+    PacketCode =
   var isstr: bool
   ?r.sread(isstr)
   if isstr:
@@ -191,7 +192,7 @@ proc sread*(r: var PacketReader; part: var FormDataEntry): PacketCode =
   if part.isstr:
     ?r.sread(part.svalue)
   else:
-    ?r.sread(part.value)
+    ?r.sread(part.value, ctx)
   ok()
 
 proc swrite*(w: var PacketWriter; formData: FormData) =
@@ -200,14 +201,23 @@ proc swrite*(w: var PacketWriter; formData: FormData) =
     w.swrite(formData.entries)
     w.swrite(formData.boundary)
 
-proc sread*(r: var PacketReader; formData: var FormData): PacketCode =
+proc sread[T](r: var PacketReader; s: var seq[T]; ctx: JSContext): PacketCode =
+  let len = ?r.readLen()
+  var s2 = newSeq[T](len)
+  for x in s2.mitems:
+    ?r.sread(x, ctx)
+  s = move(s2)
+  ok()
+
+proc sread*(r: var PacketReader; formData: var FormData; ctx: JSContext):
+    PacketCode =
   var has: bool
   ?r.sread(has)
   if has:
     var obj: FormDataObj
-    ?r.sread(obj.entries)
+    ?r.sread(obj.entries, ctx)
     ?r.sread(obj.boundary)
-    formData = jsNew obj
+    formData = ctx.jsNew obj
   else:
     formData = FormData(nil)
   ok()
@@ -222,15 +232,16 @@ proc swrite*(w: var PacketWriter; o: RequestBody) =
   of rbtOutput: w.swrite(o.outputId)
   of rbtCache: w.swrite(o.cacheId)
 
-proc sread*(r: var PacketReader; o: var RequestBody): PacketCode =
+proc sread*(r: var PacketReader; o: var RequestBody; ctx: JSContext):
+    PacketCode =
   var t: RequestBodyType
   ?r.sread(t)
   o = RequestBody(t: t)
   case t
   of rbtNone: ok()
   of rbtString: r.sread(o.s)
-  of rbtBlob: r.sread(o.blob)
-  of rbtMultipart: r.sread(o.multipart)
+  of rbtBlob: r.sread(o.blob, ctx)
+  of rbtMultipart: r.sread(o.multipart, ctx)
   of rbtOutput: r.sread(o.outputId)
   of rbtCache: r.sread(o.cacheId)
 
@@ -246,10 +257,11 @@ proc sread*(w: var PacketReader; o: var Request) {.
     error: "use RawRequest instead".} =
   discard
 
-proc sread*(r: var PacketReader; o: var RawRequest): PacketCode =
-  ?r.sread(o.url)
+proc sread*(r: var PacketReader; o: var RawRequest; ctx: JSContext):
+    PacketCode =
+  ?r.sread(o.url, ctx)
   ?r.sread(o.headers)
-  ?r.sread(o.body)
+  ?r.sread(o.body, ctx)
   ?r.sread(o.httpMethod)
   ?r.sread(o.flags)
   r.sread(o.credentials)
@@ -430,7 +442,7 @@ proc hasReferrer*(this: Request): bool =
   rqfReferrer in this.flags
 
 proc getReferrer*(this: Request): URL =
-  return parseURL0(this.headers.getFirst(byteStr("Referer")).toStr())
+  parseURL0(this.headers.getFirst(byteStr("Referer")).toStr(), this.realm)
 
 proc setReferrer*(this: Request; value: ByteString) =
   this.flags.incl(rqfReferrer)
@@ -490,7 +502,7 @@ proc newRequest*(ctx: JSContext; s: Str; httpMethod = hmGet;
     headers = Headers(nil); body = RequestBody(); hasReferrer = true;
     referrer = URL(nil); tocache = false; credentials = cmSameOrigin;
     internal = false): Request =
-  ctx.newRequest(parseURL0(s), httpMethod, headers, body, hasReferrer,
+  ctx.newRequest(parseURL0(s, ctx), httpMethod, headers, body, hasReferrer,
     referrer, tocache, credentials, internal)
 
 proc createPotentialCORSRequest*(ctx: JSContext; url: URL;
