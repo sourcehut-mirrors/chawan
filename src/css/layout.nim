@@ -2032,7 +2032,6 @@ proc layoutInlineBlock(fstate: var FlowState; ibox: InlineBox; box: BlockBox) =
 
 proc layoutInline(fstate: var FlowState; ibox: InlineBox) =
   let lctx = fstate.lctx
-  ibox.keepLayout = true
   ibox.resetState()
   let padding = Span(
     start: ibox.computed{"padding-left"}.px(fstate.space.w),
@@ -2223,7 +2222,6 @@ proc layoutFlowDescendant(lctx: LayoutContext; box: BlockBox; offset: Offset;
     box.state.offset.y += box.state.yshift
     return
   box.input = input
-  box.keepLayout = true
   box.resetState()
   box.state.offset = offset
   lctx.layoutFlow(box, input, root = false)
@@ -2235,7 +2233,6 @@ proc layoutFlowRootPre(lctx: LayoutContext; box: BlockBox; offset: Offset;
     box.state.offset = offset
     return false
   box.input = input
-  box.keepLayout = true
   box.resetState()
   box.state.offset = offset
   true
@@ -2372,7 +2369,6 @@ proc layoutTableCell(lctx: LayoutContext; box: BlockBox; space: Space;
     border: border,
     bounds: lctx.resolveBounds(space, paddingSum, computed, replaced = false)
   )
-  box.keepLayout = true
   box.resetState()
   box.state.merge = merge
   if box.input.space.w.isDefinite():
@@ -2596,7 +2592,6 @@ proc alignTableCell(cell: BlockBox; availableHeight, baseline: LUnit) =
 
 proc layoutTableRow(tctx: TableContext; ctx: RowContext;
     parent, row: BlockBox; rowi: int) =
-  row.keepLayout = true
   row.resetState()
   var x = 0'lu
   var n = 0
@@ -2912,7 +2907,6 @@ proc layoutTable(lctx: LayoutContext; box: BlockBox; offset: Offset;
   if not lctx.layoutFlowRootPre(box, offset, input):
     return
   let table = BlockBox(box.firstChild)
-  table.keepLayout = true
   table.resetState()
   var tctx = TableContext(lctx: lctx, space: input.space)
   let caption = BlockBox(table.next)

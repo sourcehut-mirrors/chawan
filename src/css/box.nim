@@ -325,6 +325,7 @@ iterator children*(box: CSSBox): CSSBox =
 
 proc resetState(box: CSSBox) =
   box.render = BoxRenderState()
+  box.keepLayout = true
 
 proc resetState*(ibox: InlineBox) =
   CSSBox(ibox).resetState()
