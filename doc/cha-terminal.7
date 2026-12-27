@@ -101,18 +101,21 @@ the
 SGR sequence.
 (The color space parameter is always empty.)
 .PP
-There is a quirk in \(lqeight\-bit\(rq and \(lqtrue\-color\(rq:
-historically it was implemented using semicolons, that is:
-\f[CR]CSI [ 38 ; 5 ; <index> m\f[R] and
-\f[CR]CSI [ 38 ; 2 ; <red> ; <green> ; <blue> m\f[R], but unfortunately,
-this is that it\(cqs not backwards\-compatible.
-When consumed by a terminal that does not support these sequences, it
-will misinterpret e.g.\ a red component of 1 as the bold SGR attribute.
+Note that the latter two have some quirks.
+Historically, terminals implemented these using semicolons, that is,
+\f[CR]CSI [ 38 ; 5 ; <index> m\f[R] for indexed color and
+\f[CR]CSI [ 38 ; 2 ; <red> ; <green> ; <blue> m\f[R] for RGB.
+Unfortunately, this is not backwards\-compatible: when consumed by a
+terminal that does not support these sequences, it will misinterpret
+e.g.\ a red component of 1 as the bold SGR attribute.
 .PP
-Hence, Chawan emits such sequences as according to the ISO\-8613\-6
-standard (using colons + an empty color space parameter) when possible,
-falling back to the old XTerm/Konsole sequences on terminals that are
-known to only support those.
+So when possible, Chawan instead emits such sequences in accordance with
+the ISO\-8613\-6 standard, which is \f[CR]CSI [ 38 : 5 : <index> m\f[R]
+for indexed color and
+\f[CR]CSI [ 38 : 2 : : <red> : <green> : <blue> m\f[R] for RGB (the
+second parameter is indeed empty).
+On terminals that are known to only support the old XTerm/Konsole
+sequences, Chawan falls backs to those instead.
 .PP
 For details on how CSS colors are approximated by these modes, see
 \f[B]cha\-css\f[R](7)\(cqs \f[I]Color quantization\f[R] section.

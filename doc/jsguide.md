@@ -667,8 +667,7 @@ matters in `jsutils.callUserObject` aka "call a user object operation".)
 If you hope to figure out anything you'll want to use `make TARGET=debug`.
 Besides showing a Nim stack trace, this will also dump leaked GC objects
 when a buffer is closed or the browser ends.  (Note that buffer leak
-information is swallowed if you simply press `q`.  Also, it doesn't work in
-`make test`.  (TODO: it should.))
+information is swallowed if you simply press `q`.)
 
 `make TARGET=asan` may help with memory errors too, although it is
 significantly slower than `TARGET=debug`.
@@ -713,7 +712,9 @@ header that includes
 
 * The class id (`JSClassID`).
 * A pointer to either the foreign object itself (a self-reference), or to a
-  `JSObject`.
+  `JSObject`.  (In practice, this is optimized out, see below.)
+* A reference to the `JSContext` the object was created in (its
+  [realm](#realms)).
 
 When converting the foreign object to a JSValue, it is checked if the
 pointer is a `JSObject *`.  If yes, we simply dup and return that pointer.
@@ -735,11 +736,27 @@ is called using a `JSValue`:
 
 The finalizer invokes a chain of functions which first run any operations
 defined in `jsfin` and then call `=destroy` (or JS_FreeValueRT) on the
-object's fields.  Note that if the `JSValue` is a `JS_TAG_OBJECT`, the
-foreign object is no longer a GC object, and therefore the finalizer
-wrapper disposes of it using `JS_FreeForeignObjectMemory`.
+object's fields.  `gc_mark` works similarly, except we call the
+appropriate mark functions on the object's fields.
 
-`gc_mark` works similarly, without the final disposal step.
+Note: the above description mentions a reference to the corresponding
+`JSObject` and the realm (a `JSContext`).  In practice, we optimize these
+out.
+
+First, a `JSForeignObject` attached to a `JSObject` does not participate
+in the GC (only its `JSObject` does), hence its GC header always has two
+NULL pointers.  In this case, the `JSObject` is stored in the `next`
+field, and the `prev` field is left as NULL.
+
+In contrast, a `JSForeignObject` not attached to a `JSObject` *does*
+participate in the GC, so we know that both fields in its
+`JSGCObjectHeader` are non-NULL.  The two cases are distinguished by
+checking the `prev` field for NULL.
+
+For the realm, we employ a sort of pointer compression so that it fits
+into 16 bits next to the `JSClassID`: every `JSContext` is stored in
+the `JSRuntime`'s `context_array`, and we refer to the creating realm
+indirectly by pointing to its index in this array.
 
 ### JSRef
 

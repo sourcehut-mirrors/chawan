@@ -154,9 +154,9 @@ Scenario: the user executes the command `cha https://example.org`.
    it does something else (e.g., process input) until poll() reports
    activity on the file descriptor.
 
-5. Loader looks up the browsecap handler for "http", and then asks the fork
-   server to launch the associated "http" program, passing the URL parts
-   as arguments.
+5. Loader looks up the browsecap handler for "https", and then asks the
+   fork server to launch the associated "http" program, passing the URL
+   parts as arguments.
 
 6. The "http" program opens a connection to example.org.  When connected,
    it starts writing received headers (and then, the body) to stdout.

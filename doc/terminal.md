@@ -80,17 +80,19 @@ Finally, "true-color" supports 24-bit RGB colors, selected using the
 `CSI [ 38 : 2 : <color-space> : <red> : <green> : <blue> m` SGR sequence.
 (The color space parameter is always empty.)
 
-There is a quirk in "eight-bit" and "true-color": historically it was
-implemented using semicolons, that is: `CSI [ 38 ; 5 ; <index> m` and
-`CSI [ 38 ; 2 ; <red> ; <green> ; <blue> m`, but unfortunately, this is
-that it's not backwards-compatible.  When consumed by a terminal that
-does not support these sequences, it will misinterpret e.g. a red
-component of 1 as the bold SGR attribute.
+Note that the latter two have some quirks.  Historically, terminals
+implemented these using semicolons, that is, `CSI [ 38 ; 5 ; <index> m`
+for indexed color and `CSI [ 38 ; 2 ; <red> ; <green> ; <blue> m` for RGB.
+Unfortunately, this is not backwards-compatible: when consumed by a
+terminal that does not support these sequences, it will misinterpret
+e.g. a red component of 1 as the bold SGR attribute.
 
-Hence, Chawan emits such sequences as according to the ISO-8613-6 standard
-(using colons + an empty color space parameter) when possible, falling
-back to the old XTerm/Konsole sequences on terminals that are known to
-only support those.
+So when possible, Chawan instead emits such sequences in accordance
+with the ISO-8613-6 standard, which is `CSI [ 38 : 5 : <index> m` for
+indexed color and `CSI [ 38 : 2 : : <red> : <green> : <blue> m` for RGB
+(the second parameter is indeed empty).  On terminals that are known to
+only support the old XTerm/Konsole sequences, Chawan falls backs to those
+instead.
 
 For details on how CSS colors are approximated by these modes, see
 [**cha-css**](css.md#color-quantization)(7)'s *Color quantization* section.

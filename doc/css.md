@@ -279,18 +279,25 @@ the bottom of its overflow box in the future.
 
 ### Color quantization
 
-CSS allows specifying various color spaces that are significantly more
-broad than what terminals accept.  We deal with this as follows:
+CSS allows specifying various color spaces that are significantly broader
+than what terminals accept.  We deal with this as follows:
 
-1. Colors are parsed into a CSSColor.  This data structure supports RGBA,
-   oklab (with alpha), and `-cha-ansi` colors (see above).  Oklab must
-   be stored as-is so that we don't lose too much information in
-   `from()` expressions.
+1. Colors are parsed into a `CSSColor`.  This data structure supports
+   RGBA, oklab (with alpha), and `-cha-ansi` colors (see above).
+   Oklab must be stored as-is so that we don't lose too much information
+   in `from()` expressions.
+
+   (To save space, the precision is nevertheless less than what mainstream
+   browsers use.  In particular, RGBA is stored with 8 bits per component,
+   and oklab with ~16 bits per component, where each component is a
+   fixed-point number.)
+
 2. Upon rendering, the CSSColor is collapsed into a CellColor, which
    supports RGB and `-cha-ansi` colors.  Alpha blending is performed here.
+
 3. Finally, when printing to the terminal, the color is approximated
    as per the `display.color-mode` config option:
-	* In monochrome mode, it is discarded.
+	* In monochrome mode, the color is discarded.
 	* In "ansi" mode, the color with the nearest euclidean distance
 	  is used.  (This may result in text where the foreground is
 	  identical to the background, but that is rectified by color
@@ -310,8 +317,8 @@ terminal background does not match this expectation.  (The exact
 algorithm is unspecified and subject to change.)
 
 To avoid breaking spoiler mechanisms that rely on "black on black" text,
-color correction is not invoked on cells that have an RGB color (typically
-specified by the author.)
+color correction is not invoked on cells that have an RGB `CellColor`
+(typically specified by the author.)
 
 ### Borders
 

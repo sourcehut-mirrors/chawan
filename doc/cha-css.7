@@ -372,15 +372,23 @@ This breaks on pages that overflow it (e.g.
 by setting \f[CR]height: 100%\f[R] on the root element), so it will be
 moved to the bottom of its overflow box in the future.
 .SS Color quantization
-CSS allows specifying various color spaces that are significantly more
-broad than what terminals accept.
+CSS allows specifying various color spaces that are significantly
+broader than what terminals accept.
 We deal with this as follows:
 .IP "1." 3
-Colors are parsed into a CSSColor.
+Colors are parsed into a \f[CR]CSSColor\f[R].
 This data structure supports RGBA, oklab (with alpha), and
 \f[CR]\-cha\-ansi\f[R] colors (see above).
 Oklab must be stored as\-is so that we don\(cqt lose too much
 information in \f[CR]from()\f[R] expressions.
+.RS 4
+.PP
+(To save space, the precision is nevertheless less than what mainstream
+browsers use.
+In particular, RGBA is stored with 8 bits per component, and oklab with
+\(ti16 bits per component, where each component is a fixed\-point
+number.)
+.RE
 .IP "2." 3
 Upon rendering, the CSSColor is collapsed into a CellColor, which
 supports RGB and \f[CR]\-cha\-ansi\f[R] colors.
@@ -390,7 +398,7 @@ Finally, when printing to the terminal, the color is approximated as per
 the \f[CR]display.color\-mode\f[R] config option:
 .RS 4
 .IP \(bu 2
-In monochrome mode, it is discarded.
+In monochrome mode, the color is discarded.
 .IP \(bu 2
 In \(lqansi\(rq mode, the color with the nearest euclidean distance is
 used.
@@ -413,8 +421,8 @@ not match this expectation.
 (The exact algorithm is unspecified and subject to change.)
 .PP
 To avoid breaking spoiler mechanisms that rely on \(lqblack on black\(rq
-text, color correction is not invoked on cells that have an RGB color
-(typically specified by the author.)
+text, color correction is not invoked on cells that have an RGB
+\f[CR]CellColor\f[R] (typically specified by the author.)
 .SS Borders
 CSS borders are difficult to accurately display on a cell\-based
 display.
