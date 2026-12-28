@@ -203,6 +203,12 @@ template toWeak*[T](r: JSRef[T]): JSWeakRef[T] =
 template weakNil*[T](t: typedesc[JSRef[T]]): JSWeakRef[T] =
   JSWeakRef[T](p: nil)
 
+proc toWeakNil*[T](r: JSRef[T]): JSWeakRef[T] =
+  if r != nil:
+    r.toWeak()
+  else:
+    weakNil(JSRef[T])
+
 # `fastEq' tests for pointer identity, so that e.g. r.fastEq(nil)
 # returns false even if the weak ref itself is a zombie (unlike
 # `r[] == nil' which would return true in this case).

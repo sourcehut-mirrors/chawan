@@ -6674,7 +6674,7 @@ proc newCSSStyleDeclaration(ctx: JSContext; element: Element; value: Str;
   # Note: element may be nil
   ctx.jsNew CSSStyleDeclarationObj(
     decls: value.parseDeclarations(),
-    element: if element != nil: element.toWeak() else: weakNil(Element),
+    element: element.toWeakNil(),
     computed: computed,
     readonly: readonly
   )

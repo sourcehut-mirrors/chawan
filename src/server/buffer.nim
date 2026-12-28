@@ -652,7 +652,7 @@ proc updateHover(bc: BufferContext; handle: PagerHandle;
       repaint = true
   if repaint:
     bc.maybeReshape()
-  handle.prevHover = thisNode.toWeak()
+  handle.prevHover = thisNode.toWeakNil()
   move(hover)
 
 proc rewind(bc: BufferContext; data: InputData; offset: uint64): bool =
@@ -1546,7 +1546,7 @@ proc toggleImages(bc: BufferContext; handle: PagerHandle; x, y: int): PagePos
     bc.maybeReshape()
     return bc.restoreCursorPos(element, pos)
   bc.savetask = true
-  handle.toggleImagesState = (element.toWeak(), pos)
+  handle.toggleImagesState = (element.toWeakNil(), pos)
   return (0, 0)
 
 proc findLeaf(box: CSSBox; element: Element): CSSBox =
