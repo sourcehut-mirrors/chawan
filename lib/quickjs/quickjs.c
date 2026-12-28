@@ -6977,14 +6977,15 @@ void *JS_NewForeignObject(JSContext *ctx, JSClassID class_id, size_t size)
     JSForeignObject *obj;
 
     js_trigger_gc(ctx->rt, sizeof(JSForeignObject) + size);
-    obj = js_mallocz(ctx, sizeof(JSForeignObject) + size);
+    obj = js_malloc(ctx, sizeof(JSForeignObject) + size);
     if (!obj) {
         JS_ThrowOutOfMemory(ctx);
         return NULL;
     }
-    js_rc(obj)->ref_count = 1;
     obj->class_id = class_id;
     obj->realm_idx = JS_DupContext(ctx)->context_idx + 1;
+    obj->weakref_count = 0;
+    js_rc(obj)->ref_count = 1;
     add_gc_object(ctx->rt, &obj->header, JS_GC_OBJ_TYPE_FOREIGN);
     return obj->data;
 }
