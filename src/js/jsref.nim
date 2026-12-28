@@ -17,15 +17,17 @@ type
 
   JSRef*[T] = distinct ptr T
 
-proc destroyAux(p: ptr pointer) {.exportc: "cha_jsDestroyImpl".} =
-  chaDebugAssert p[] == nil or not globalRuntime.getOpaque().marking
-  JS_FreeForeignObject(globalRuntime, p[])
+proc destroyAux(pp: ptr pointer) {.exportc: "cha_jsDestroyImpl".} =
+  let p = pp[]
+  if p != nil:
+    chaDebugAssert not globalRuntime.getOpaque().marking
+    JS_FreeForeignObjectRT(globalRuntime, p)
 
 proc dupAux(p: pointer): pointer {.exportc: "cha_jsDup".} =
   if p == nil:
     return nil
   chaDebugAssert not globalRuntime.getOpaque().marking
-  return JS_DupForeignObject(globalRuntime, p)
+  return JS_DupForeignObjectRT(globalRuntime, p)
 
 proc copyAux(dest: ptr pointer; r: pointer) {.exportc: "cha_jsCopyImpl".} =
   if dest[] != r:
@@ -83,7 +85,9 @@ template asRootRef*[T: JSRootObj](r: JSRef[T]): JSRootRef =
   JSRootRef(r)
 
 template markObj*[T](rt: JSRuntime; r: JSRef[T]; markFunc: JS_MarkFunc) =
-  JS_MarkForeignObject(rt, dotGet(ptr T, r), markFunc)
+  let pr = dotGet(ptr T, r)
+  if pr != nil:
+    JS_MarkForeignObject(rt, pr, markFunc)
 
 template realm*[T](r: JSRef[T]): JSContext =
   JS_GetForeignObjectRealm(globalRuntime, dotGet(ptr T, r))

@@ -228,7 +228,7 @@ proc mark*(rt: JSRuntime; opaque: JSContextOpaque; markFunc: JS_MarkFunc) =
 proc freeContextOpaque*(rt: JSRuntime; opaque: JSContextOpaque) =
   let globalObj = move(opaque.globalObj)
   if globalObj != nil:
-    JS_FreeForeignObject(rt, globalObj)
+    JS_FreeForeignObjectRT(rt, globalObj)
   {.cast(raises: []).}:
     `=destroy`(opaque[])
   dealloc(opaque)

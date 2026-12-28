@@ -4353,12 +4353,11 @@ jsClassRaw(DOMImplementationDef, "DOMImplementation"):
   # from.
   proc newDOMImplementation(ctx: JSContext; document: Document): JSObjectErr =
     let this = ?ctx.newObjectFromCtor(JS_UNDEFINED.vc, classDef.id)
-    let rt = JS_GetRuntime(ctx)
-    JS_SetOpaque(this.value, JS_DupForeignObject(rt, cast[pointer](document)))
+    JS_SetOpaque(this.value, JS_DupForeignObject(ctx, cast[pointer](document)))
     JSObjectErr(this)
 
   proc finalizeDOMImpl(rt: JSRuntime; this: pointer) {.jsfin.} =
-    JS_FreeForeignObject(rt, this)
+    JS_FreeForeignObjectRT(rt, this)
 
   proc markDOMImpl(rt: JSRuntime; this: pointer; markFunc: JS_MarkFunc)
       {.jsmark.} =

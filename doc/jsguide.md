@@ -106,11 +106,12 @@ name and then `Def`).  Some variants are:
   type.  It can be used without setting an opaque Nim pointer at all, or by
   setting any other arbitrary pointer.
 
-  Note that this is very hard to use correctly, because JavaScript can
-  usually hold any type longer than its parent.  For example, if you're
-  holding an unrelated `JSRef` in an instantiated class, you'll probably
-  want to store the pointer from `JS_DupForeignObject`, and then
-  `JS_FreeForeignObject` inside `.jsfin` (don't forget `.jsmark` either).
+  Note that this is very hard to use correctly, because JavaScript
+  can usually hold any type longer than its parent.  For example, if
+  you're holding an unrelated `JSRef` in an instantiated class, you'll
+  probably want to store the pointer from `JS_DupForeignObject`, and
+  then `JS_FreeForeignObjectRT` inside `.jsfin` (don't forget `.jsmark`
+  either).
 
   Also note that a raw class derived from a non-raw class behaves like a
   non-raw class.  This behavior is subject to change.

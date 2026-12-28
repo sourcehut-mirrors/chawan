@@ -1118,8 +1118,7 @@ typedef struct JSMapIteratorData {
 typedef struct JSForeignObject {
     JSGCObjectHeader header;
     uint16_t class_id;
-    uint16_t realm_idx; /* realm's idx in context_array - 1, or 0 if no realm
-                           XXX: always associate a realm on construction */
+    uint16_t realm_idx; /* realm's idx in context_array - 1 */
     /* works like JSObject, except we don't keep track of the refs
        themselves */
     uint32_t weakref_count;
@@ -6847,13 +6846,9 @@ static void free_object(JSRuntime *rt, JSObject *p)
 
     if (p->is_foreign_wrapper) {
         JSForeignObject *obj = js_data_to_foreign(p->u.opaque);
-        JSContext *realm;
-
-        realm = js_get_foreign_realm(rt, obj);
-        if (realm) {
-            JS_FreeContext(realm);
-            obj->realm_idx = 0;
-        }
+        JSContext *realm = js_get_foreign_realm(rt, obj);
+        JS_FreeContext(realm);
+        obj->realm_idx = 0;
         free_foreign_object_memory(rt, obj, &p->header);
     }
 
@@ -6893,8 +6888,6 @@ static JSContext *js_get_foreign_realm(JSRuntime *rt, JSForeignObject *obj)
 {
     int idx;
 
-    if (!obj->realm_idx)
-        return NULL;
     idx = obj->realm_idx - 1;
     assert(idx < rt->context_count);
     return rt->context_array[idx];
@@ -6936,10 +6929,8 @@ static void free_foreign_object(JSRuntime *rt, JSForeignObject *obj)
         (*finalizer)(rt, JS_MKPTR(JS_TAG_FOREIGN_OBJ, obj->data));
 
     realm = js_get_foreign_realm(rt, obj);
-    if (realm) {
-        JS_FreeContext(realm);
-        obj->realm_idx = 0;
-    }
+    JS_FreeContext(realm);
+    obj->realm_idx = 0;
 
     remove_gc_object(&obj->header);
     free_foreign_object_memory(rt, obj, &obj->header);
@@ -6990,12 +6981,17 @@ void *JS_NewForeignObject(JSContext *ctx, JSClassID class_id, size_t size)
     return obj->data;
 }
 
-void *JS_DupForeignObject(JSRuntime *rt, void *p)
+void *JS_DupForeignObjectRT(JSRuntime *rt, void *p)
 {
     JSForeignObject *obj = js_data_to_foreign(p);
 
     js_rc(js_foreign_opaque(obj))->ref_count++;
     return p;
+}
+
+void *JS_DupForeignObject(JSContext *ctx, void *p)
+{
+    return JS_DupForeignObjectRT(ctx->rt, p);
 }
 
 int JS_GetForeignObjectRefs(void *p)
@@ -7015,21 +7011,22 @@ void JS_MarkForeignObject(JSRuntime *rt, void *p, JS_MarkFunc mark_func)
 {
     JSForeignObject *obj;
 
-    if (p) {
-        obj = js_data_to_foreign(p);
-        mark_func(rt, js_foreign_opaque(obj));
-    }
+    obj = js_data_to_foreign(p);
+    mark_func(rt, js_foreign_opaque(obj));
 }
 
-void JS_FreeForeignObject(JSRuntime *rt, void *p)
+void JS_FreeForeignObjectRT(JSRuntime *rt, void *p)
 {
     JSForeignObject *obj;
 
-    if (p) {
-        obj = js_data_to_foreign(p);
-        if (--js_rc(js_foreign_opaque(obj))->ref_count <= 0)
-            free_foreign_object2(rt, obj);
-    }
+    obj = js_data_to_foreign(p);
+    if (--js_rc(js_foreign_opaque(obj))->ref_count <= 0)
+        free_foreign_object2(rt, obj);
+}
+
+void JS_FreeForeignObject(JSContext *ctx, void *p)
+{
+    JS_FreeForeignObjectRT(ctx->rt, p);
 }
 
 void *JS_AddForeignWeakRef(JSRuntime *rt, void *p)
@@ -7131,7 +7128,7 @@ JSValue JS_ForeignObjectToValue(JSContext *ctx, void *p, JSValueConst ctor,
     return val;
 fail:
     *is_new = FALSE;
-    JS_FreeForeignObject(ctx->rt, p);
+    JS_FreeForeignObject(ctx, p);
     return JS_EXCEPTION;
 }
 
@@ -7361,8 +7358,7 @@ static void mark_children(JSRuntime *rt, JSGCObjectHeader *gp,
 
                     obj = js_data_to_foreign(p->u.opaque);
                     realm = js_get_foreign_realm(rt, obj);
-                    if (realm)
-                        mark_func(rt, &realm->header);
+                    mark_func(rt, &realm->header);
                 }
             }
         }
@@ -7447,8 +7443,7 @@ static void mark_children(JSRuntime *rt, JSGCObjectHeader *gp,
                 gc_mark(rt, JS_MKPTR(JS_TAG_FOREIGN_OBJ, p->data), mark_func);
 
             realm = js_get_foreign_realm(rt, p);
-            if (realm)
-                mark_func(rt, &realm->header);
+            mark_func(rt, &realm->header);
         }
         break;
     default:

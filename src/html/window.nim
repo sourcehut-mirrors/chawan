@@ -250,7 +250,7 @@ jsClassRaw(NavigatorDef, "Navigator"):
   type Navigator = distinct Window
 
   proc finalizeNavigator(rt: JSRuntime; this: pointer) {.jsfin.} =
-    JS_FreeForeignObject(rt, this)
+    JS_FreeForeignObjectRT(rt, this)
 
   proc markNavigator(rt: JSRuntime; this: pointer; markFunc: JS_MarkFunc)
       {.jsmark.} =
@@ -297,7 +297,7 @@ jsClassRaw(PluginArrayDef, "PluginArray"):
   type PluginArray = distinct Window
 
   proc finalizePluginArray(rt: JSRuntime; this: pointer) {.jsfin.} =
-    JS_FreeForeignObject(rt, this)
+    JS_FreeForeignObjectRT(rt, this)
 
   proc markPluginArray(rt: JSRuntime; this: pointer; markFunc: JS_MarkFunc)
       {.jsmark.} =
@@ -315,7 +315,7 @@ jsClassRaw(MimeTypeArrayDef, "MimeTypeArray"):
   type MimeTypeArray = distinct Window
 
   proc finalizeMimeTypeArray(rt: JSRuntime; this: pointer) {.jsfin.} =
-    JS_FreeForeignObject(rt, this)
+    JS_FreeForeignObjectRT(rt, this)
 
   proc markMimeTypeArray(rt: JSRuntime; this: pointer; markFunc: JS_MarkFunc)
       {.jsmark.} =
@@ -393,7 +393,7 @@ proc denyPermissionJob(ctx: JSContext; env: JSTaskEnv): Opt[void] =
 
 jsClassRaw(PermissionsDef, "Permissions"):
   proc finalizePermissions(rt: JSRuntime; this: pointer) {.jsfin.} =
-    JS_FreeForeignObject(rt, this)
+    JS_FreeForeignObjectRT(rt, this)
 
   proc markPermissions(rt: JSRuntime; this: pointer; markFunc: JS_MarkFunc)
       {.jsmark.} =
@@ -417,7 +417,7 @@ jsClassRaw(ScreenDef, "Screen"):
   type Screen = distinct Window
 
   proc finalizeScreen(rt: JSRuntime; this: pointer) {.jsfin.} =
-    JS_FreeForeignObject(rt, this)
+    JS_FreeForeignObjectRT(rt, this)
 
   proc markScreen(rt: JSRuntime; this: pointer; markFunc: JS_MarkFunc)
       {.jsmark.} =
@@ -451,7 +451,7 @@ jsClassRaw(HistoryDef, "History"):
   type WindowHistory = distinct Window
 
   proc finalizeHistory(rt: JSRuntime; this: pointer) {.jsfin.} =
-    JS_FreeForeignObject(rt, this)
+    JS_FreeForeignObjectRT(rt, this)
 
   proc markHistory(rt: JSRuntime; this: pointer; markFunc: JS_MarkFunc)
       {.jsmark.} =
@@ -484,7 +484,7 @@ jsClassRaw(CryptoDef, "Crypto"):
   type Crypto = distinct Window
 
   proc finalizeCrypto(rt: JSRuntime; this: pointer) {.jsfin.} =
-    JS_FreeForeignObject(rt, this)
+    JS_FreeForeignObjectRT(rt, this)
 
   proc markCrypto(rt: JSRuntime; this: pointer; markFunc: JS_MarkFunc)
       {.jsmark.} =
@@ -532,7 +532,7 @@ proc url(location: Location): URL =
 #TODO CORS (SecurityError)
 jsClassRaw(LocationDef, "Location"):
   proc finalizeLocation(rt: JSRuntime; this: pointer) {.jsfin.} =
-    JS_FreeForeignObject(rt, this)
+    JS_FreeForeignObjectRT(rt, this)
 
   proc markLocation(rt: JSRuntime; this: pointer; markFunc: JS_MarkFunc)
       {.jsmark.} =
@@ -1146,13 +1146,9 @@ proc windowAutoInitGetter(ctx: JSContext; this: JSValueConst; argc: cint;
   if JS_IsUndefined(func_data[0].vc):
     let classid = JSClassID(uint32(magic))
     let obj = ?ctx.newObjectClass(classid)
-    let rt = JS_GetRuntime(ctx)
-    let rtOpaque = rt.getOpaque()
     let ctxOpaque = ctx.getOpaque()
-    JS_SetOpaque(obj.value, JS_DupForeignObject(rt, ctxOpaque.globalObj))
-    if int(classid) < rtOpaque.classes.len:
-      ?ctx.setPropertyFunctionList(obj,
-        rtOpaque.classes[int(classid)].unforgeable)
+    JS_SetOpaque(obj.value, JS_DupForeignObject(ctx, ctxOpaque.globalObj))
+    ?ctx.setUnforgeable(obj, classid)
     if classid == LocationDef.id:
       ?ctx.defineProperty(obj, "valueOf",
         ctxOpaque.funRefs[jsfObjectPrototypeValueOf].toJSValue())

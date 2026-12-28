@@ -796,10 +796,12 @@ JSValue JS_NewSymbol(JSContext *ctx, const char *description, JS_BOOL is_global)
 JSValue JS_NewPrivateSymbol(JSContext *ctx);
 
 void *JS_NewForeignObject(JSContext *ctx, JSClassID class_id, size_t size);
-void *JS_DupForeignObject(JSRuntime *rt, void *p);
+void *JS_DupForeignObject(JSContext *ctx, void *p);
+void *JS_DupForeignObjectRT(JSRuntime *rt, void *p);
 JSContext *JS_GetForeignObjectRealm(JSRuntime *rt, void *p);
 void JS_MarkForeignObject(JSRuntime *rt, void *p, JS_MarkFunc mark_func);
-void JS_FreeForeignObject(JSRuntime *rt, void *p);
+void JS_FreeForeignObject(JSContext *ctx, void *p);
+void JS_FreeForeignObjectRT(JSRuntime *rt, void *p);
 JSValue JS_ForeignObjectToValue(JSContext *ctx, void *p, JSValueConst ctor,
                                 JS_BOOL *is_new);
 int JS_GetForeignObjectRefs(void *p); /* debug */

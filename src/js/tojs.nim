@@ -184,7 +184,7 @@ proc toJSRef0(ctx: JSContext; p: pointer; ctor: JSValueConst): JSValue =
   #TODO handle global in QJS
   let realm = JS_GetForeignObjectRealm(rt, p)
   if realm != nil and realm.getOpaque().globalObj == p:
-    JS_FreeForeignObject(rt, p)
+    JS_FreeForeignObject(ctx, p)
     return JS_GetGlobalObject(ctx)
   var isNew: JS_BOOL
   let val = JS_ForeignObjectToValue(ctx, p, ctor, isNew)

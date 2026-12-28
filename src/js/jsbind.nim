@@ -224,12 +224,11 @@ proc setGlobal(ctx: JSContext; obj: pointer): JSCode =
   let ctxOpaque = ctx.getOpaque()
   if ctxOpaque != nil:
     var isNew: JS_BOOL
-    let rt = JS_GetRuntime(ctx)
-    let obj = JS_DupForeignObject(rt, obj)
+    let obj = JS_DupForeignObject(ctx, obj)
     let ret = JS_ForeignObjectToValue(ctx, obj, JS_UNDEFINED.vc, isNew)
     let dummy = ?tryTraceObj(ret)
     chaAssert isNew != 0
-    ctxOpaque.globalObj = JS_DupForeignObject(rt, obj)
+    ctxOpaque.globalObj = JS_DupForeignObject(ctx, obj)
     let sym = ?trace(JS_NewPrivateSymbol(ctx))
     let atom = JS_ValueToAtom(ctx, sym.vc)
     ?ctx.defineProperty(ctxOpaque.global, atom, dummy.toJSValue())
@@ -1166,10 +1165,13 @@ proc jsClassTypeRecurse(markList, finList, recList: NimNode) =
               (impl[2][0].getType().sameType(JSRef.getType()) or
                impl[2][0].getType().sameType(JSNullRef.getType())):
             markList.add(quote do:
-              JS_MarkForeignObject(rt, cast[pointer](this.`varNode`), markFunc)
+              if cast[pointer](this.`varNode`) != nil:
+                JS_MarkForeignObject(rt, cast[pointer](this.`varNode`),
+                  markFunc)
             )
             finList.add(quote do:
-              JS_FreeForeignObject(rt, cast[pointer](this.`varNode`))
+              if cast[pointer](this.`varNode`) != nil:
+                JS_FreeForeignObjectRT(rt, cast[pointer](this.`varNode`))
             )
           else:
             # The GC delays free'ing JSRef/JSValue until all finalizers

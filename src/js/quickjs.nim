@@ -711,10 +711,12 @@ proc JS_NewSymbol*(ctx: JSContext; description: cstringConst;
 # cha extensions - unstable API!
 proc JS_NewForeignObject*(ctx: JSContext; classId: JSClassID; size: csize_t):
   pointer
-proc JS_DupForeignObject*(rt: JSRuntime; p: pointer): pointer
+proc JS_DupForeignObject*(ctx: JSContext; p: pointer): pointer
+proc JS_DupForeignObjectRT*(rt: JSRuntime; p: pointer): pointer
 proc JS_GetForeignObjectRealm*(rt: JSRuntime; p: pointer): JSContext
 proc JS_MarkForeignObject*(rt: JSRuntime; p: pointer; mark_func: JS_MarkFunc)
-proc JS_FreeForeignObject*(rt: JSRuntime; p: pointer)
+proc JS_FreeForeignObject*(ctx: JSContext; p: pointer)
+proc JS_FreeForeignObjectRT*(rt: JSRuntime; p: pointer)
 proc JS_GetForeignClassID*(p: pointer): JSClassID
 proc JS_ForeignObjectToValue*(ctx: JSContext; p: pointer; ctor: JSValueConst;
   is_new: var JS_BOOL): JSValue
