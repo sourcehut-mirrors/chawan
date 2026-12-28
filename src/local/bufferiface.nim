@@ -679,11 +679,11 @@ proc initClickResult*(): ClickResult =
 
 proc initClickResult*(open: Request; contentType = str("")): ClickResult =
   if open != nil:
-    initClickResult(open, contentType)
+    ClickResult(t: crtOpen, open: open, contentType: contentType)
   else:
     initClickResult()
 
-proc initClickResult*(options: seq[SelectOption]; selected: int):
+proc initClickResult*(options: sink seq[SelectOption]; selected: int):
     ClickResult =
   if options.len == 0:
     return initClickResult()
