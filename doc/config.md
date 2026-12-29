@@ -1056,7 +1056,7 @@ suspend
 : Temporarily suspend the browser.  This also suspends child processes
   including buffers or CGI scripts, so if you are downloading something,
   that will be suspended too until you restart the process (e.g., with the
-  shell command `fg`).
+  shell command **fg**(1)).
 
 load
 : **C-l**
