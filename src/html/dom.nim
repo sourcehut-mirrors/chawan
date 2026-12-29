@@ -642,15 +642,24 @@ proc serializeFragmentInner*(res: var Growbuf; child: Node; parentType: TagType;
   writeShadow: bool)
 proc document*(node: Node): Document
 
-proc getChildList*(node: ParentNode): seq[Node]
+proc append*(parent: ParentNode; ctx: JSContext; node: Node)
 proc insert*(parent: ParentNode; ctx: JSContext; node, before: Node;
   suppressObservers = false)
 proc replaceAll*(parent: ParentNode; ctx: JSContext; s: sink DOMString)
+proc replaceChildWithThrow*(parent: ParentNode; ctx: JSContext;
+  child, node: Node): JSValue
 proc firstChild(parent: ParentNode): lent Node
 proc nextSibling(node: Node): lent Node
 proc previousElementSiblingImpl(this: Node): Element
 proc setFirstChild(node: ParentNode; child: Node)
 proc firstElementChild*(node: ParentNode): Element
+proc replaceChildWith*(parent: ParentNode; ctx: JSContext; child, node: Node):
+  Err[cstring]
+proc removeImpl(parent: ParentNode; node: Node; suppressObservers: bool)
+proc insertBefore(parent: ParentNode; ctx: JSContext; node, before: Node):
+  Err[cstring]
+proc insertBeforeUndefined*(parent: ParentNode; ctx: JSContext; node: Node;
+  before: NodeNil): JSValue
 
 proc addElementId(this: RootNode; element: Element)
 proc removeElementId(this: RootNode; element: Element)
@@ -785,7 +794,7 @@ proc getClassID*(t: typedesc[Text]): JSClassID
 # Forward declaration hacks
 proc matchesList(element, scope: Element; cxsels: SelectorList): bool {.
   importc: "cha_$1".}
-proc parseHTMLFragment(element: Element; s: openArray[char]): seq[Node]
+proc parseHTMLFragment(element: Element; s: openArray[char]): HTMLElement
   {.importc: "cha_$1".}
 proc parseDocumentWriteChunk(wrapper: RootRef) {.importc: "cha_$1".}
 proc applyStyle(element: Element; window: Window) {.importc: "cha_$1".}
@@ -1832,73 +1841,6 @@ proc queueMutationRecord(target: Node; t: MutationRecordType;
     pendingObservers.add(it.observer)
   realm.queueMutationJob()
 
-proc queueTreeMutationRecord(parent: ParentNode;
-    added, removed: openArray[Node]; previousSibling, nextSibling: Node) =
-  parent.asNode.queueMutationRecord(mrtChildList, CAtomNull,
-    CAtomNull, str(nil), added, removed, previousSibling, nextSibling)
-
-type PreInsertExclude = enum
-  pieNone, pieBefore, pieChildren
-
-proc canInsertIntoDocument(parent: ParentNode; node, before: Node;
-    t: NodeType; excl: PreInsertExclude): bool =
-  var beforeSeen = false
-  for child in parent.childList:
-    if (before == nil or t == ntElement) and child of Element or
-        t == ntDocumentType and child of DocumentType:
-      if excl == pieNone or excl == pieBefore and child != before:
-        return false # document would have two element/doctype children
-    if beforeSeen and t == ntElement and child of DocumentType:
-      return false # a doctype is following before
-    if child == before:
-      beforeSeen = true
-  if before != nil:
-    if t == ntDocumentType:
-      return before.previousElementSiblingImpl == nil
-    # if excl is before or children, then before must have been excluded,
-    # so its type does not matter
-    if excl == pieNone and before of DocumentType:
-      return false
-  return true
-
-# Note: the ordering of the arguments in the standard is whack so this
-# doesn't match that.  Also, in the spec, "before" is called "child".
-proc checkPreInsertValidity(parent: ParentNode; node, before: Node;
-    excl: PreInsertExclude): Result[ParentNode, cstring] =
-  if node.isInclusiveAncestorHost(parent.asNode):
-    return err("node is an ancestor of parent")
-  if before != nil and not before.hasParent(parent):
-    return err(nil)
-  if not node.isValidChild():
-    return err("node is not a valid child")
-  if parent of Document:
-    if (let node = node as DocumentFragment; node != nil):
-      var elemSeen = false
-      for child in node.asParentNode.childList:
-        if child of Element:
-          if elemSeen:
-            return err("cannot insert two elements into document")
-          if not parent.canInsertIntoDocument(node.asNode, before, ntElement,
-              excl):
-            return err("cannot insert fragment into document here")
-          elemSeen = true
-        if child of Text:
-          return err("cannot insert text into document")
-    elif (let node = node as Element; node != nil):
-      if not parent.canInsertIntoDocument(node.asNode, before, ntElement,
-          excl):
-        return err("cannot insert element into document here")
-    elif (let node = node as DocumentType; node != nil):
-      if not parent.canInsertIntoDocument(node.asNode, before, ntDocumentType,
-          excl):
-        return err("cannot insert document type before an element node")
-    elif node of Text:
-      return err("cannot insert text into document")
-    else: discard
-  elif node of DocumentType:
-    return err("document type can only be inserted into document")
-  ok(parent)
-
 proc assignSlottableDescendants(root: Node) =
   let root = root as ParentNode
   let shadow = root as ShadowRoot
@@ -1963,53 +1905,6 @@ proc removeNodeInternal(node: Node; parent: ParentNode;
     nodeAsElement.internalElIndex = 0
   prev[]
 
-proc removeImpl(parent: ParentNode; node: Node; suppressObservers: bool) =
-  let oldRootNode = node.rootNode
-  let document = oldRootNode.document
-  # document is only nil for Document nodes, but those cannot call
-  # remove().
-  chaAssert document != nil
-  #TODO live ranges
-  let oldNextSibling = node.nextSibling
-  let oldPreviousSibling = node.removeNodeInternal(parent, document,
-    oldRootNode)
-  let parentConnected = oldRootNode.isConnected
-  let oldRootDocumentLike = oldRootNode as RootNode
-  var slotRemoved = false
-  for desc in node.descendantsShadowIncl:
-    let last = desc.lastChildSlow
-    if last != nil and last.internalNext == oldRootNode: # update root
-      last.internalNext = node
-    if (let element = desc as Element; element != nil):
-      if (let slot = desc as HTMLSlotElement; slot != nil):
-        slotRemoved = true
-        slot.assignSlottables(node as ShadowRoot)
-      if oldRootDocumentLike != nil:
-        # try to remove from the old root; this might not do anything if
-        # this is a descendant of a shadow root
-        oldRootDocumentLike.removeElementId(element)
-        oldRootDocumentLike.applyStyleDependencies(element,
-          DependencyInfo.default)
-      element.removingSteps(oldRootDocumentLike)
-      if element.custom == cesCustom and parentConnected:
-        discard #TODO queue disconnectedCallback
-    elif (let shadow = desc as ShadowRoot; shadow != nil):
-      let prev = move(shadow.prev)
-      let next = move(shadow.next)
-      if prev[] != nil:
-        prev[].next = next
-      else:
-        document.shadowHead = next
-      if next[] != nil:
-        next[].prev = prev
-  if slotRemoved:
-    oldRootNode.assignSlottableDescendants()
-  #TODO transient registered observers
-  if not suppressObservers:
-    parent.queueTreeMutationRecord([], [node], oldPreviousSibling,
-      oldNextSibling)
-  #TODO children changed steps
-
 proc remove*(node: Node; suppressObservers = false) =
   let parent = node.parentNode
   if parent != nil:
@@ -2022,72 +1917,15 @@ proc insertThrow*(ctx: JSContext; e: cstring): JSValue =
       "reference node is not a child of parent")
   return JS_ThrowDOMException(ctx, "HierarchyRequestError", e)
 
-# before may be nil
-proc insertBefore(parent: ParentNode; ctx: JSContext; node, before: Node):
-    Err[cstring] =
-  let parent = ?parent.checkPreInsertValidity(node, before, pieNone)
-  let referenceChild = if before == node:
-    node.nextSibling
-  else:
-    before
-  parent.insert(ctx, node, referenceChild)
-  ok()
-
 proc insertBeforeSlow(parent: Node; ctx: JSContext; node, before: Node):
     Err[cstring] =
   let parent = ?parent.checkParentValidity() # produces ParentNode
   parent.insertBefore(ctx, node, before)
 
-proc insertBeforeUndefined*(ctx: JSContext; parent: ParentNode; node: Node;
-    before: NodeNil): JSValue =
-  let res = parent.insertBefore(ctx, node, before.get)
-  if res.isErr:
-    return ctx.insertThrow(res.error)
-  return JS_UNDEFINED
-
-proc append*(parent: ParentNode; ctx: JSContext; node: Node) =
-  parent.insert(ctx, node, Node(nil))
-
-# Replace child with node.
-# Note: the argument ordering here is the opposite of replaceChild.
-proc replaceChildWith*(parent: ParentNode; ctx: JSContext; child, node: Node):
-    Err[cstring] =
-  let parent = ?parent.checkPreInsertValidity(node, child, pieBefore)
-  let childNextSibling = child.nextSibling
-  let childPreviousSibling = child.previousSibling
-  let referenceChild = if childNextSibling == node:
-    node.nextSibling
-  else:
-    childNextSibling
-  parent.asNode.document.adopt(node)
-  var removedIdx = -1
-  if child.hasParent():
-    removedIdx = 0
-  var nodes: seq[Node] = @[]
-  let fragment = node as DocumentFragment
-  if fragment != nil:
-    nodes = fragment.asParentNode.getChildList()
-  child.remove(suppressObservers = true)
-  parent.insert(ctx, node, referenceChild, suppressObservers = true)
-  if fragment != nil:
-    parent.queueTreeMutationRecord(nodes, [child], childPreviousSibling,
-      referenceChild)
-  else:
-    parent.queueTreeMutationRecord([node], [child].toOpenArray(0, removedIdx),
-      childPreviousSibling, referenceChild)
-  ok()
-
 proc replaceChildWithSlow(parent: Node; ctx: JSContext; child, node: Node):
     Err[cstring] =
   let parent = ?parent.checkParentValidity() # turn into ParentNode
   parent.replaceChildWith(ctx, child, node)
-
-proc replaceChildWithThrow*(ctx: JSContext; parent: ParentNode;
-    child, node: Node): JSValue =
-  let res = parent.replaceChildWith(ctx, child, node)
-  if res.isErr:
-    return ctx.insertThrow(res.error)
-  return JS_UNDEFINED
 
 proc clone(node: Node; ctx: JSContext; document: Document; deep: bool;
     fallbackRegistry: CustomElementRegistry): Node =
@@ -2135,7 +1973,7 @@ proc clone(node: Node; ctx: JSContext; document: Document; deep: bool;
     Node(nil)
   copy
 
-proc cloneNodeImpl(ctx: JSContext; node: Node; document: Document; deep: bool;
+proc cloneNodeImpl(node: Node; ctx: JSContext; document: Document; deep: bool;
     parent: ParentNode; fallbackRegistry: CustomElementRegistry): Opt[Node] =
   let copy = node.clone(ctx, document, deep, fallbackRegistry)
   if copy == nil:
@@ -2148,11 +1986,11 @@ proc cloneNodeImpl(ctx: JSContext; node: Node; document: Document; deep: bool;
       if (let node = node as HTMLTemplateElement; node != nil):
         let copy = copy as HTMLTemplateElement
         for child in node.content.asParentNode.childList:
-          discard ?ctx.cloneNodeImpl(child, document, deep,
+          discard ?child.cloneNodeImpl(ctx, document, deep,
             copy.content.asParentNode, fallbackRegistry)
       let copy = copy as ParentNode
       for child in node.childList:
-        discard ?ctx.cloneNodeImpl(child, document, deep, copy,
+        discard ?child.cloneNodeImpl(ctx, document, deep, copy,
           fallbackRegistry)
   if (let element = node as Element; element != nil):
     let shadow = element.shadowRoot
@@ -2168,7 +2006,7 @@ proc cloneNodeImpl(ctx: JSContext; node: Node; document: Document; deep: bool;
       copyShadow.declarative = shadow.declarative
       copyShadow.unsetCustomElements = shadow.unsetCustomElements
       for child in shadow.asParentNode.childList:
-        discard ?ctx.cloneNodeImpl(child, document, deep = true,
+        discard ?child.cloneNodeImpl(ctx, document, deep = true,
           copyShadow.asParentNode, CustomElementRegistry(nil))
   ok(copy)
 
@@ -2300,13 +2138,6 @@ proc getLiveCollection*(node: Node; name: CollectionName): CollectionLike =
     if collection.name == name:
       return collection
   CollectionLike(nil)
-
-proc getHTMLCollection*(node: ParentNode; name: CollectionName):
-    HTMLCollection =
-  let collection = node.asNode.getLiveCollection(name)
-  if collection != nil:
-    return collection as HTMLCollection
-  newHTMLCollection(node.asNode, name)
 
 proc isDefaultPassive(target: EventTarget): bool {.exportc: "cha_$1".} =
   let node = target as Node
@@ -2466,7 +2297,7 @@ jsClassDef(Node):
       JS_ThrowDOMException(ctx, "NotSupportedError",
         "cannot clone shadow roots")
       return err()
-    ctx.cloneNodeImpl(node, node.document, deep, ParentNode(nil),
+    node.cloneNodeImpl(ctx, node.document, deep, ParentNode(nil),
       CustomElementRegistry(nil))
 
   proc childNodes(node: Node): NodeList {.jsnfget.} =
@@ -2635,12 +2466,12 @@ proc childNodeFunc(this: Node; ctx: JSContext; m: ChildNodeInsertMagic;
       case m
       of cnimBefore:
         let before = if prev != nil: prev.nextSibling else: parent.firstChild
-        return ctx.insertBeforeUndefined(parent, node, jsNull(before))
+        return parent.insertBeforeUndefined(ctx, node, jsNull(before))
       of cnimAfter:
-        return ctx.insertBeforeUndefined(parent, node, jsNull(prev))
+        return parent.insertBeforeUndefined(ctx, node, jsNull(prev))
       of cnimReplaceWith:
         if not this.hasParent(parent):
-          return ctx.replaceChildWithThrow(parent, this, node)
+          return parent.replaceChildWithThrow(ctx, this, node)
         parent.insert(ctx, node, prev)
       of cnimRemove: discard
   return JS_UNDEFINED
@@ -2705,11 +2536,189 @@ proc findFirstChildNotOf(node: ParentNode; tagType: set[TagType]): Element =
       return element
   return Element(nil)
 
-proc getChildList*(node: ParentNode): seq[Node] =
+proc getChildList(node: ParentNode): seq[Node] =
   var list: seq[Node] = @[]
   for child in node.childList:
     list.add(child)
   list
+
+proc getHTMLCollection*(node: ParentNode; name: CollectionName):
+    HTMLCollection =
+  let collection = node.asNode.getLiveCollection(name)
+  if collection != nil:
+    return collection as HTMLCollection
+  newHTMLCollection(node.asNode, name)
+
+proc queueTreeMutationRecord(parent: ParentNode;
+    added, removed: openArray[Node]; previousSibling, nextSibling: Node) =
+  parent.asNode.queueMutationRecord(mrtChildList, CAtomNull,
+    CAtomNull, str(nil), added, removed, previousSibling, nextSibling)
+
+proc removeImpl(parent: ParentNode; node: Node; suppressObservers: bool) =
+  let oldRootNode = node.rootNode
+  let document = oldRootNode.document
+  # document is only nil for Document nodes, but those cannot call
+  # remove().
+  chaAssert document != nil
+  #TODO live ranges
+  let oldNextSibling = node.nextSibling
+  let oldPreviousSibling = node.removeNodeInternal(parent, document,
+    oldRootNode)
+  let parentConnected = oldRootNode.isConnected
+  let oldRootDocumentLike = oldRootNode as RootNode
+  var slotRemoved = false
+  for desc in node.descendantsShadowIncl:
+    let last = desc.lastChildSlow
+    if last != nil and last.internalNext == oldRootNode: # update root
+      last.internalNext = node
+    if (let element = desc as Element; element != nil):
+      if (let slot = desc as HTMLSlotElement; slot != nil):
+        slotRemoved = true
+        slot.assignSlottables(node as ShadowRoot)
+      if oldRootDocumentLike != nil:
+        # try to remove from the old root; this might not do anything if
+        # this is a descendant of a shadow root
+        oldRootDocumentLike.removeElementId(element)
+        oldRootDocumentLike.applyStyleDependencies(element,
+          DependencyInfo.default)
+      element.removingSteps(oldRootDocumentLike)
+      if element.custom == cesCustom and parentConnected:
+        discard #TODO queue disconnectedCallback
+    elif (let shadow = desc as ShadowRoot; shadow != nil):
+      let prev = move(shadow.prev)
+      let next = move(shadow.next)
+      if prev[] != nil:
+        prev[].next = next
+      else:
+        document.shadowHead = next
+      if next[] != nil:
+        next[].prev = prev
+  if slotRemoved:
+    oldRootNode.assignSlottableDescendants()
+  #TODO transient registered observers
+  if not suppressObservers:
+    parent.queueTreeMutationRecord([], [node], oldPreviousSibling,
+      oldNextSibling)
+  #TODO children changed steps
+
+type PreInsertExclude = enum
+  pieNone, pieBefore, pieChildren
+
+proc canInsertIntoDocument(parent: ParentNode; node, before: Node;
+    t: NodeType; excl: PreInsertExclude): bool =
+  var beforeSeen = false
+  for child in parent.childList:
+    if (before == nil or t == ntElement) and child of Element or
+        t == ntDocumentType and child of DocumentType:
+      if excl == pieNone or excl == pieBefore and child != before:
+        return false # document would have two element/doctype children
+    if beforeSeen and t == ntElement and child of DocumentType:
+      return false # a doctype is following before
+    if child == before:
+      beforeSeen = true
+  if before != nil:
+    if t == ntDocumentType:
+      return before.previousElementSiblingImpl == nil
+    # if excl is before or children, then before must have been excluded,
+    # so its type does not matter
+    if excl == pieNone and before of DocumentType:
+      return false
+  return true
+
+# Note: the ordering of the arguments in the standard is whack so this
+# doesn't match that.  Also, in the spec, "before" is called "child".
+proc checkPreInsertValidity(parent: ParentNode; node, before: Node;
+    excl: PreInsertExclude): Result[ParentNode, cstring] =
+  if node.isInclusiveAncestorHost(parent.asNode):
+    return err("node is an ancestor of parent")
+  if before != nil and not before.hasParent(parent):
+    return err(nil)
+  if not node.isValidChild():
+    return err("node is not a valid child")
+  if parent of Document:
+    if (let node = node as DocumentFragment; node != nil):
+      var elemSeen = false
+      for child in node.asParentNode.childList:
+        if child of Element:
+          if elemSeen:
+            return err("cannot insert two elements into document")
+          if not parent.canInsertIntoDocument(node.asNode, before, ntElement,
+              excl):
+            return err("cannot insert fragment into document here")
+          elemSeen = true
+        if child of Text:
+          return err("cannot insert text into document")
+    elif (let node = node as Element; node != nil):
+      if not parent.canInsertIntoDocument(node.asNode, before, ntElement,
+          excl):
+        return err("cannot insert element into document here")
+    elif (let node = node as DocumentType; node != nil):
+      if not parent.canInsertIntoDocument(node.asNode, before, ntDocumentType,
+          excl):
+        return err("cannot insert document type before an element node")
+    elif node of Text:
+      return err("cannot insert text into document")
+    else: discard
+  elif node of DocumentType:
+    return err("document type can only be inserted into document")
+  ok(parent)
+
+# before may be nil
+proc insertBefore(parent: ParentNode; ctx: JSContext; node, before: Node):
+    Err[cstring] =
+  let parent = ?parent.checkPreInsertValidity(node, before, pieNone)
+  let referenceChild = if before == node:
+    node.nextSibling
+  else:
+    before
+  parent.insert(ctx, node, referenceChild)
+  ok()
+
+proc insertBeforeUndefined*(parent: ParentNode; ctx: JSContext; node: Node;
+    before: NodeNil): JSValue =
+  let res = parent.insertBefore(ctx, node, before.get)
+  if res.isErr:
+    return ctx.insertThrow(res.error)
+  return JS_UNDEFINED
+
+proc append*(parent: ParentNode; ctx: JSContext; node: Node) =
+  parent.insert(ctx, node, Node(nil))
+
+# Replace child with node.
+# Note: the argument ordering here is the opposite of replaceChild.
+proc replaceChildWith*(parent: ParentNode; ctx: JSContext; child, node: Node):
+    Err[cstring] =
+  let parent = ?parent.checkPreInsertValidity(node, child, pieBefore)
+  let childNextSibling = child.nextSibling
+  let childPreviousSibling = child.previousSibling
+  let referenceChild = if childNextSibling == node:
+    node.nextSibling
+  else:
+    childNextSibling
+  parent.asNode.document.adopt(node)
+  var removedIdx = -1
+  if child.hasParent():
+    removedIdx = 0
+  var nodes: seq[Node] = @[]
+  let fragment = node as DocumentFragment
+  if fragment != nil:
+    nodes = fragment.asParentNode.getChildList()
+  child.remove(suppressObservers = true)
+  parent.insert(ctx, node, referenceChild, suppressObservers = true)
+  if fragment != nil:
+    parent.queueTreeMutationRecord(nodes, [child], childPreviousSibling,
+      referenceChild)
+  else:
+    parent.queueTreeMutationRecord([node], [child].toOpenArray(0, removedIdx),
+      childPreviousSibling, referenceChild)
+  ok()
+
+proc replaceChildWithThrow*(parent: ParentNode; ctx: JSContext;
+    child, node: Node): JSValue =
+  let res = parent.replaceChildWith(ctx, child, node)
+  if res.isErr:
+    return ctx.insertThrow(res.error)
+  return JS_UNDEFINED
 
 proc replaceAll(parent: ParentNode; ctx: JSContext; node: Node) =
   let removedNodes = parent.getChildList()
@@ -2744,9 +2753,9 @@ proc parentNodeInsert(parent: ParentNode; ctx: JSContext;
   let node = ?ctx.toNode(nodes, parent.asNode.document)
   case m
   of pnimPrepend:
-    ctx.insertBeforeUndefined(parent, node, jsNull(parent.firstChild))
+    parent.insertBeforeUndefined(ctx, node, jsNull(parent.firstChild))
   of pnimAppend:
-    ctx.insertBeforeUndefined(parent, node, jsNull(Node))
+    parent.insertBeforeUndefined(ctx, node, jsNull(Node))
   of pnimReplaceChildren:
     let node = ?ctx.toNode(nodes, parent.asNode.document)
     let parent = parent.checkPreInsertValidity(node, Node(nil), pieChildren)
@@ -3932,7 +3941,7 @@ jsClassPublicDef(Document):
       deep = not selfOnly
       discard ?ctx.fromJSGetProp(options, "customElementRegistry", registry)
       ?ctx.checkRegistryScope(document, registry)
-    ctx.cloneNodeImpl(node, document, deep, ParentNode(nil), registry)
+    node.cloneNodeImpl(ctx, document, deep, ParentNode(nil), registry)
 
   proc compatMode(document: Document): Str {.jsfget.} =
     if document.quirksMode == qmQuirks:
@@ -5292,9 +5301,9 @@ proc parseFragment*(target: ParentNode; s: openArray[char]): DocumentFragment =
     element = (target as DocumentFragment).host
   let newChildren = parseHTMLFragment(element, s)
   let fragment = target.asNode.document.createDocumentFragment()
-  if fragment != nil:
+  if fragment != nil and newChildren != nil:
     let realm = target.realm
-    for child in newChildren:
+    for child in newChildren.asParentNode.safeChildList:
       fragment.asParentNode.append(realm, child)
   return fragment
 
@@ -6144,7 +6153,7 @@ jsClassPublicDef(Element):
       DOMString(s).toOpenArray())
     if fragment == nil:
       return JS_EXCEPTION
-    ctx.replaceChildWithThrow(parent.asParentNode, element.asNode,
+    parent.asParentNode.replaceChildWithThrow(ctx, element.asNode,
       fragment.asNode)
 
   proc insertAdjacentHTML(ctx: JSContext; this: Element;
@@ -6375,8 +6384,7 @@ jsClassPublicDef(Element):
         JS_ThrowDOMException(ctx, "NotSupportedError",
           "cannot replace old shadow root")
         return err()
-      let removedNodes = old.asParentNode.getChildList()
-      for child in removedNodes:
+      for child in old.asParentNode.safeChildList:
         child.remove()
       old.declarative = false
       return ok(old)
@@ -8179,7 +8187,7 @@ jsClassDef(HTMLTableElement):
       old.asNode.remove()
     if sect == nil:
       return JS_UNDEFINED
-    ctx.insertBeforeUndefined(this.asParentNode, HTMLElement(sect).asNode,
+    this.asParentNode.insertBeforeUndefined(ctx, HTMLElement(sect).asNode,
       jsNull(this.asParentNode.firstChild))
 
   proc getHTMLCollection(ctx: JSContext; this: HTMLTableElement;

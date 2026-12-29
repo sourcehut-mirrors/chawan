@@ -523,7 +523,7 @@ jsClassDef(HTMLOptionsCollection):
         beforeEl.asNode.parentNode
       else:
         this.root as ParentNode
-      return ctx.insertBeforeUndefined(parent, element.asNode,
+      return parent.insertBeforeUndefined(ctx, element.asNode,
         jsNull(beforeEl.asNode))
     return JS_UNDEFINED
 
@@ -566,7 +566,7 @@ jsClassDef(HTMLOptionsCollection):
       return JS_UNDEFINED
     let parent = this.root as ParentNode
     if element != nil:
-      return ctx.replaceChildWithThrow(parent, element.asNode, value)
+      return parent.replaceChildWithThrow(ctx, element.asNode, value)
     let len = this.length
     let document = parent.asNode.document
     for i in len ..< u:
@@ -574,7 +574,7 @@ jsClassDef(HTMLOptionsCollection):
       if option == nil:
         return JS_EXCEPTION
       parent.append(ctx, option.asNode)
-    ctx.insertBeforeUndefined(parent, value, jsNull(Node))
+    parent.insertBeforeUndefined(ctx, value, jsNull(Node))
 
   proc selectedIndex(this: HTMLOptionsCollection): int {.jsfget.} =
     return (this.root as HTMLSelectElement).selectedIndex

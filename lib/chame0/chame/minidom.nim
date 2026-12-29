@@ -208,8 +208,7 @@ proc removeImpl(builder: MiniDOMBuilder; child: Node) =
     child.parentNode = nil
 
 proc moveChildrenImpl(builder: MiniDOMBuilder; fromNode, toNode: Node) =
-  let tomove = @(fromNode.childList)
-  fromNode.childList.setLen(0)
+  let tomove = move(fromNode.childList)
   for child in tomove:
     child.parentNode = nil
     toNode.insertBefore(child, nil)

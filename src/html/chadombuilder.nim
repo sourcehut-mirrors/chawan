@@ -204,10 +204,7 @@ proc removeImpl(builder: ChaDOMBuilder; child: ParentNode) =
   child.asNode.remove(suppressObservers = true)
 
 proc moveChildrenImpl(builder: ChaDOMBuilder; fromNode, toNode: ParentNode) =
-  let toMove = fromNode.getChildList()
-  for node in toMove:
-    node.remove(suppressObservers = true)
-  for child in toMove:
+  for child in fromNode.safeChildList:
     builder.insertBefore(toNode, child, ParentNode(nil))
 
 proc addAttrsIfMissingImpl(builder: ChaDOMBuilder; handle: ParentNode;
@@ -272,17 +269,18 @@ proc newChaDOMBuilder(url: URL; window: Window; confidence: CharsetConfidence;
   )
 
 # https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
-proc parseHTMLFragment(element: Element; s: openArray[char]): seq[Node]
+# returns an "html" element with the parsed nodes as its child list
+proc parseHTMLFragment(element: Element; s: openArray[char]): HTMLElement
     {.exportc: "cha_$1".} =
   let realm = element.realm
   let url = parseURL0("about:blank", realm)
   let builder = newChaDOMBuilder(url, Window(nil), ccIrrelevant, realm,
     quirksMode = element.asNode.document.quirksMode)
   if builder == nil:
-    return @[]
+    return HTMLElement(nil)
   let root = builder.document.newHTMLElement(ttHtml)
   if root == nil:
-    return @[]
+    return HTMLElement(nil)
   builder.document.asParentNode.append(realm, root.asNode)
   let form = element.findAncestorIncl(ttForm)
   var opts = HTML5ParserOpts[ParentNode](
@@ -307,7 +305,7 @@ proc parseHTMLFragment(element: Element; s: openArray[char]): seq[Node]
   chaAssert res == pcrContinue
   parser.finish()
   builder.finish()
-  return root.asParentNode.getChildList()
+  return root
 
 proc newHTML5ParserWrapper*(window: Window; url: URL;
     confidence: CharsetConfidence; charset: Charset): HTML5ParserWrapper =
