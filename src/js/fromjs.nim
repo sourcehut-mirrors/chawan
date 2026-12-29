@@ -247,7 +247,7 @@ proc fromJS*(ctx: JSContext; val: JSValueConst; res: var float64): JSCode =
 type SeqItResult* = enum
   sirDone, sirContinue, sirException
 
-proc fromJSSeqIt*(ctx: JSContext; iter, nextMethod: JSValueConst;
+proc fromJSSeqIt(ctx: JSContext; iter, nextMethod: JSValueConst;
     res: var JSValue): SeqItResult =
   var done: JS_BOOL
   let val = JS_IteratorNext(ctx, iter, nextMethod, done)

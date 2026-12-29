@@ -278,29 +278,14 @@ proc pairsForEach(ctx: JSContext; this: JSValueConst; argc: cint;
   let nextMethod = ?ctx.getProperty(iter.vc, jstNext)
   var res = JS_UNDEFINED
   while true:
-    var entry: JSValue
-    case ctx.fromJSSeqIt(iter.vc, nextMethod.vc, entry)
-    of sirException:
-      res = JS_EXCEPTION
+    var done: JS_BOOL
+    let entry = ?trace(JS_IteratorNext(ctx, iter.vc, nextMethod.vc, done))
+    if done != 0:
       break
-    of sirDone:
-      break
-    of sirContinue:
-      let key = trace(JS_GetPropertyUint32(ctx, entry.vc, 0))
-      if JS_IsException(key):
-        JS_FreeValue(ctx, entry)
-        res = JS_EXCEPTION
-        break
-      let value = trace(JS_GetPropertyUint32(ctx, entry.vc, 1))
-      JS_FreeValue(ctx, entry)
-      if JS_IsException(value.vc):
-        res = JS_EXCEPTION
-        break
-      let res2 = trace(ctx.call(fun, JS_UNDEFINED.vc, key.vc, value.vc,
-        this.value))
-      if JS_IsException(res2):
-        res = JS_EXCEPTION
-        break
+    let key = ?trace(JS_GetPropertyUint32(ctx, entry.vc, 0))
+    let value = ?trace(JS_GetPropertyUint32(ctx, entry.vc, 1))
+    discard ?trace(ctx.call(fun, JS_UNDEFINED.vc, key.vc, value.vc,
+      this.value))
   res
 
 proc defineIterableProps(ctx: JSContext; iterable: JSIterableType;
