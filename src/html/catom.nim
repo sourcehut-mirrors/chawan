@@ -1010,7 +1010,6 @@ template toOpenArray(attrs: AttrDataList): var openArray[AttrData] =
 
 proc resizeAttrDataList(old: ptr AttrDataListObj; cap: uint32):
     ptr AttrDataListObj =
-  # I guess alignment is fine here...
   let ocap = if old != nil: old.cap else: 0
   let osize = sizeof(AttrDataListObj) + cast[int](ocap) * sizeof(AttrData)
   let size = sizeof(AttrDataListObj) + cast[int](cap) * sizeof(AttrData)
