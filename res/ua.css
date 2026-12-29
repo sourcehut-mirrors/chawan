@@ -289,8 +289,6 @@ ul[type=square i] { list-style-type: square }
 	a, pre, ul, blockquote, li, h1, h2, h3 { margin-top: 0; margin-bottom: 0 }
 }
 
-@media (-cha-content-type: "text/x-ansi") { pre { margin: 0 } }
-
 @media (-cha-content-type: "text/gopher") {
 	a[item-type]::before { content: "[unsupported] " }
 	a[item-type='0']::before { content: "[text file] " }
@@ -309,9 +307,8 @@ ul[type=square i] { list-style-type: square }
 }
 
 @media (-cha-content-type: "text/x-dirlist") {
-	pre, h1 { margin-top: 0 }
 	table { padding: 0; border-spacing: 0 }
 	hr { border-bottom-style: -cha-period; min-width: 20ch; margin-right: 1ch }
 	a[href] { margin-top: -1em; display: block; margin-right: 1ch }
-	a[first] { margin: 0 }
+	a:first-child { margin: 0 }
 }

@@ -153,7 +153,8 @@ proc parse(): Opt[void] =
 <title>""", title.htmlEscape(), """</title>
 </head>
 <body>
-<pre><h1>""", title.htmlEscape(), """</h1>
+<h1>""", title.htmlEscape(), """</h1>
+<pre>
 """))
   var items: seq[DirlistItem] = @[]
   ?chaStdin.parseInput(items)

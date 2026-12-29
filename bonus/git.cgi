@@ -36,7 +36,7 @@ function startGitCmd(config, params) {
 	std.out.puts(`Content-Type: text/html
 
 <!DOCTYPE html>
-<style>form{display:inline} input{margin:0} pre{margin:0}</style>`);
+<style>form{display:inline} input{margin:0}</style>`);
 	std.out.flush();
 	const [read_fd, write_fd] = os.pipe();
 	const [read_fd2, write_fd2] = os.pipe();
