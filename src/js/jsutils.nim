@@ -5,7 +5,6 @@
 import std/macros
 
 import js/constcharp
-import js/cutils
 import js/dtoa
 import js/jsopaque
 import js/jstypes

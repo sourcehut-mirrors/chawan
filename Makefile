@@ -146,8 +146,14 @@ chaseccomp = lib/chaseccomp/chaseccomp.o
 
 lib/chaseccomp/chaseccomp.o: .FORCE
 	(cd lib/chaseccomp && $(MAKE))
-.FORCE:
 endif
+
+lib/quickjs/libquickjs.a: .FORCE
+	(cd lib/quickjs && $(MAKE))
+
+lib/quickjs/libregexp.a: lib/quickjs/libquickjs.a
+
+.FORCE:
 
 twtstr = src/utils/twtstr.nim src/utils/opt.nim src/utils/assert.nim
 cowstr = $(twtstr) src/utils/cowstr.nim src/utils/cowstr.c src/js/constcharp.nim
@@ -160,15 +166,19 @@ lcgi_ssl = $(lcgi) adapter/protocol/lcgi_ssl.nim
 sandbox = src/utils/sandbox.nim $(chaseccomp)
 tinfl = adapter/protocol/tinfl.h
 
+quickjs_flags = -l:-lm -l:-Llib/quickjs -l:-lquickjs -d:chaCowWithJS
+libregexp_flags = -l:-lm -l:-Llib/quickjs -l:-lregexp
+
 # lib/*0 has a 0 so that it doesn't conflict with the old submodules.
 # git can't deal with this, it seems.
 $(OUTDIR_BIN)/cha: src/*.nim src/*/*.nim src/*/*.c res/chawan.html res/license.md \
 		res/quirk.css res/ua.css res/version lib/chame0/chame/* \
-		lib/quickjs/* $(chaseccomp) res/charwidth_gen.nim nim.cfg \
-		$(embed_script)
+		lib/quickjs/libquickjs.a $(chaseccomp) res/charwidth_gen.nim \
+		nim.cfg $(embed_script)
 	@mkdir -p "$(OUTDIR_BIN)"
-	$(NIMC) --nimcache:"$(OBJDIR)/$(TARGET)/cha" -d:libexecPath=$(LIBEXECDIR) \
-                -d:chaVersion=$(shell cat res/version) -d:chaCowWithJS $(FLAGS) \
+	$(NIMC) --nimcache:"$(OBJDIR)/$(TARGET)/cha" $(quickjs_flags) \
+		-d:libexecPath=$(LIBEXECDIR) \
+                -d:chaVersion=$(shell cat res/version) $(FLAGS) \
                 -o:"$(OUTDIR_BIN)/cha" src/main.nim
 
 $(OUTDIR_BIN)/mancha: adapter/tools/mancha
@@ -192,7 +202,7 @@ unicode_gen:
 	mv res/charwidth_gen.nim~ res/charwidth_gen.nim
 
 $(OUTDIR_CGI_BIN)/man: $(lcgi) src/utils/lrewrap.nim src/js/libregexp.nim \
-	lib/quickjs/libregexp.* lib/quickjs/libunicode.* lib/quickjs/cutils.*
+	lib/quickjs/libregexp.a
 $(OUTDIR_CGI_BIN)/file: $(lcgi)
 $(OUTDIR_CGI_BIN)/ftp: $(lcgi)
 $(OUTDIR_CGI_BIN)/ssl: adapter/protocol/http.nim adapter/protocol/gemini.nim \
@@ -223,6 +233,11 @@ $(foreach it,$(tohtml_link),$(OUTDIR_LIBEXEC)/$(it)): $(OUTDIR_LIBEXEC)/tohtml
 $(OUTDIR_CGI_BIN)/%: adapter/protocol/%.nim adapter/nim.cfg
 	@mkdir -p "$(OUTDIR_CGI_BIN)"
 	$(NIMC) $(FLAGS) --nimcache:"$(OBJDIR)/$(TARGET)/$(notdir $@)" -o:"$@" $<
+
+$(OUTDIR_CGI_BIN)/man: adapter/protocol/man.nim adapter/nim.cfg
+	@mkdir -p "$(OUTDIR_CGI_BIN)"
+	$(NIMC) $(FLAGS) --nimcache:"$(OBJDIR)/$(TARGET)/$(notdir $@)" \
+		$(libregexp_flags) $(FLAGS) -o:"$@" $<
 
 $(OUTDIR_CGI_BIN)/ssl: adapter/protocol/ssl.nim adapter/nim.cfg
 	@mkdir -p "$(OUTDIR_CGI_BIN)"
@@ -259,8 +274,9 @@ $(OUTDIR_LIBEXEC)/urldec: $(OUTDIR_LIBEXEC)/urlenc
 FLAGS_FOR_BUILD += $(foreach flag,$(HOSTCFLAGS),-t:$(flag))
 FLAGS_FOR_BUILD += $(foreach flag,$(HOSTLDFLAGS),-l:$(flag))
 
-$(OBJDIR)/chac: src/chac.nim src/js/* lib/quickjs/* $(cowstr)
-	$(NIMC) -d:chaCowWithJS $(FLAGS_FOR_BUILD) --nimcache:"$(OBJDIR)/chac_cache" -o:$@ $<
+$(OBJDIR)/chac: src/chac.nim src/js/* lib/quickjs/libquickjs.a $(cowstr)
+	$(NIMC) $(quickjs_flags) $(FLAGS_FOR_BUILD) \
+		--nimcache:"$(OBJDIR)/chac_cache" -o:$@ $<
 
 $(script_target): src/%.js $(OBJDIR)/chac
 	$(OBJDIR)/chac $(chac_flags) $< $@
@@ -283,10 +299,12 @@ clean:
 	for name in $(test_names); do rm -rf "$(OBJDIR)/test_$$name"; rm -f test/nim/$$name; done
 	rm -f "$(OBJDIR)/chac" test/nim/toklab test/charset/basic test/charset/data test/net/run
 	(cd lib/chaseccomp && $(MAKE) clean)
+	(cd lib/quickjs && $(MAKE) clean)
 
 .PHONY: distclean
 distclean: clean
 	rm -rf "$(OUTDIR)"
+	(cd lib/quickjs && $(MAKE) distclean)
 
 manpages1 = cha.1 mancha.1
 manpages5 = cha-config.5 cha-mailcap.5 cha-mime.types.5 cha-cgi.5 \
@@ -412,8 +430,13 @@ test_charset: test/charset/run.sh $(OBJDIR)/chagashi_test test/charset/basic tes
 test/nim/%: test/nim/%.nim
 	$(NIMC) $(test_flags) --nimcache:"$(OBJDIR)/test_$(notdir $@)" -o:$@ $<
 
+test/nim/tlibregexp:
+	$(NIMC) $(libregexp_flags) $(test_flags) \
+		--nimcache:"$(OBJDIR)/test_$(notdir $@)" -o:$@ $<
+
 test/nim/tjsref test/nim/tjsbind test/nim/tcatom test/nim/tcookie:
-	$(NIMC) -d:chaCowWithJS $(test_flags) --nimcache:"$(OBJDIR)/test_$(notdir $@)" -o:$@ $<
+	$(NIMC) $(quickjs_flags) $(test_flags) \
+		--nimcache:"$(OBJDIR)/test_$(notdir $@)" -o:$@ $<
 
 test_names = tcatom tjsref tjsbind tlibregexp tchahash tchaos tcookie tlcgi tcowstr ttabutil
 test_bin += $(foreach name,$(test_names),test/nim/$(name))

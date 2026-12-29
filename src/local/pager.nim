@@ -22,7 +22,6 @@ import io/packetwriter
 import io/poll
 import io/timeout
 import js/constcharp
-import js/cutils
 import js/fromjs
 import js/jsbind
 import js/jsnull

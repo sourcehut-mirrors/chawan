@@ -1,16 +1,8 @@
 {.push raises: [].}
 
-import js/cutils
 import utils/twtstr
 
-{.used.}
-
-{.compile("../../lib/quickjs/libunicode.c", "-fwrapv").}
-
-const luheader = """
-#include "../../lib/quickjs/cutils.h"
-#include "../../lib/quickjs/libunicode.h"
-"""
+const luheader = "../../lib/quickjs/libunicode.h"
 
 type
   DynBufReallocFunc = proc(opaque, p: pointer; size: csize_t): pointer {.cdecl.}
@@ -48,7 +40,7 @@ proc unicode_normalize*(pdst: ptr ptr uint32; src: ptr uint32; src_len: cint;
   n_type: UnicodeNormalizationEnum; opaque: pointer;
   realloc_func: DynBufReallocFunc): cint
 
-proc unicode_script*(cr: ptr CharRange; script_name: cstring; is_ext: JS_BOOL):
+proc unicode_script*(cr: ptr CharRange; script_name: cstring; is_ext: cint):
   cint
 proc unicode_prop*(cr: ptr CharRange; prop_name: cstring): cint
 proc unicode_general_category*(cr: ptr CharRange; gc_name: cstring): cint

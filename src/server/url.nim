@@ -9,7 +9,6 @@ import encoding/encoder
 import io/packetreader
 import io/packetwriter
 import js/constcharp
-import js/cutils
 import js/fromjs
 import js/jsbind
 import js/jsnull

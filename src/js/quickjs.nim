@@ -2,16 +2,9 @@
 
 import io/chafile
 import js/constcharp
-import js/cutils
 import js/dtoa
 import js/libregexp
 import utils/twtstr
-
-{.passl: "-lm".}
-
-const CFLAGS = "-fwrapv -DCONFIG_VERSION='\"cha\"' -DCONFIG_NO_ATOMICS"
-
-{.compile("../../lib/quickjs/quickjs.c", CFLAGS).}
 
 {.passc: "-I" & currentSourcePath().parentDir().}
 
@@ -105,6 +98,8 @@ type
   JSModuleDefT {.importc: "JSModuleDef", header: qjsheader,
     incompleteStruct.} = object
 
+  JS_BOOL* = cint
+
   JSRuntime* = ptr JSRuntimeT
   JSContext* = ptr JSContextT
   JSModuleDef* = ptr JSModuleDefT
@@ -141,7 +136,7 @@ type
     opaque: pointer): JSModuleDef {.cdecl.}
   JSJobFunc* = proc(ctx: JSContext; argc: cint;
     argv: JSValueConstArray): JSValue {.cdecl.}
-  JSGCObjectHeader* {.importc, header: qjsheader.} = object
+  JSGCObjectHeader* {.importc, header: qjsheader, incompleteStruct.} = object
   JSFreeArrayBufferDataFunc* = proc(rt: JSRuntime; opaque, p: pointer) {.
     cdecl, raises: [].}
 

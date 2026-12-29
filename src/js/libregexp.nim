@@ -2,15 +2,7 @@
 
 import utils/twtstr
 
-{.used.}
-# used so that we can import it from quickjs.nim
-
-import cutils
-import libunicode
-
-const CFLAGS = "-fwrapv"
-
-{.compile("../../lib/quickjs/libregexp.c", CFLAGS).}
+import js/libunicode
 
 type
   LREFlag* {.size: sizeof(cint).} = enum
@@ -58,9 +50,9 @@ proc lre_get_alloc_count*(bc_buf: ptr uint8): cint
 proc lre_get_capture_count*(bc_buf: ptr uint8): cint
 proc lre_get_flags*(bc_buf: ptr uint8): cint
 
-proc lre_is_space_non_ascii*(c: uint32): JS_BOOL
+proc lre_is_space_non_ascii*(c: uint32): cint
 
-proc lre_is_space*(c: uint32): JS_BOOL
+proc lre_is_space*(c: uint32): cint
 
 {.pop.} # header, importc
 {.pop.} # raises

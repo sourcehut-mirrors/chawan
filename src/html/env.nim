@@ -17,7 +17,6 @@ import html/xmlhttprequest
 import io/console
 import io/dynstream
 import js/constcharp
-import js/cutils
 import js/fromjs
 import js/jsbind
 import js/jsintl

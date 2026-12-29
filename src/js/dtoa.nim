@@ -1,14 +1,7 @@
 {.push raises: [].}
 
 import js/constcharp
-import js/cutils
 import utils/twtstr
-
-{.used.}
-
-const CFLAGS = "-fwrapv"
-
-{.compile("../../lib/quickjs/dtoa.c", CFLAGS).}
 
 {.passc: "-I" & currentSourcePath().parentDir().}
 

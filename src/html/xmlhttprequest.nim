@@ -12,7 +12,6 @@ import html/event
 import html/window
 import io/dynstream
 import js/constcharp
-import js/cutils
 import js/fromjs
 import js/jsbind
 import js/jsref

@@ -77,7 +77,6 @@ import std/macros
 import std/typetraits
 
 import js/constcharp
-import js/cutils
 import js/fromjs
 import js/jsnull
 import js/jsopaque
