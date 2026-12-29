@@ -57,6 +57,8 @@ import utils/twtstr
 type
   InputData {.final.} = ref object of MapData
     cacheId: int
+    htmlParser: HTML5ParserWrapper
+    charsetStack: seq[Charset]
 
   PagerHandle {.final.} = ref object of MapData
     tasks: array[BufferCommand, int]
@@ -79,10 +81,8 @@ type
     bgcolor: CellColor
     attrs: WindowAttributes
     bytesRead: uint64
-    charsetStack: seq[Charset]
     config: BufferConfig
     ctx: TextDecoderContext
-    htmlParser: HTML5ParserWrapper
     images: seq[PosBitmap]
     linkHintChars: ref seq[uint32]
     schemes: seq[Str]
@@ -546,75 +546,77 @@ proc ensureLayout(bc: RootRef; element: Element) {.exportc: "cha_$1".} =
   let bc = BufferContext(bc)
   bc.maybeReshape(suppressFouc = true)
 
-proc processData0(bc: BufferContext; data: UnsafeSlice): bool =
+proc processData0(bc: BufferContext; data: InputData; slice: UnsafeSlice):
+    bool =
   if bc.ishtml:
-    if bc.htmlParser.parseBuffer(data.toOpenArray()) == pcrStop:
-      bc.charsetStack = @[bc.htmlParser.builder.charset]
+    if data.htmlParser.parseBuffer(slice.toOpenArray()) == pcrStop:
+      data.charsetStack = @[data.htmlParser.builder.charset]
       return false
   else:
     var plaintext = bc.document.findFirst(ttPlaintext)
     if plaintext == nil:
       const s = "<plaintext>"
-      chaAssert bc.htmlParser.parseBuffer(s) != pcrStop
+      chaAssert data.htmlParser.parseBuffer(s) != pcrStop
       plaintext = bc.document.findFirst(ttPlaintext)
-    if data.len > 0:
+    if slice.len > 0:
       let lastText = plaintext.asParentNode.lastChild as Text
       if lastText != nil:
-        lastText.data.asStr &= data.toOpenArray()
+        lastText.data.asStr &= slice.toOpenArray()
       else:
         let text = bc.document.createTextNode(
-          initStr(data.toOpenArray()).asDOMString)
+          initStr(slice.toOpenArray()).asDOMString)
         if text != nil:
           plaintext.asParentNode.append(bc.window.realm, text.asNode)
       plaintext.asElement.invalidate()
   true
 
-proc canSwitch(bc: BufferContext): bool {.inline.} =
-  return bc.htmlParser.builder.confidence == ccTentative and
-    bc.charsetStack.len > 0
+proc canSwitch(data: InputData): bool =
+  return data.htmlParser.builder.confidence == ccTentative and
+    data.charsetStack.len > 0
 
 const BufferSize = 16384
 
 proc initDecoder(bc: BufferContext) =
   bc.ctx = initTextDecoderContext(bc.charset, demFatal)
 
-proc switchCharset(bc: BufferContext) =
-  bc.charset = bc.charsetStack.pop()
+proc switchCharset(bc: BufferContext; data: InputData) =
+  bc.charset = data.charsetStack.pop()
   bc.initDecoder()
-  bc.htmlParser.restart(bc.charset)
+  data.htmlParser.restart(bc.charset)
   bc.document.applyUASheet()
   bc.document.applyUserSheets(bc.config.userStyle)
   bc.document.invalid = true
 
-proc bomSniff(bc: BufferContext; iq: openArray[uint8]): int =
+proc bomSniff(bc: BufferContext; data: InputData; iq: openArray[uint8]): int =
   if iq[0] == 0xFE and iq[1] == 0xFF:
-    bc.charsetStack = @[csUtf16be]
-    bc.switchCharset()
+    data.charsetStack = @[csUtf16be]
+    bc.switchCharset(data)
     return 2
   if iq[0] == 0xFF and iq[1] == 0xFE:
-    bc.charsetStack = @[csUtf16le]
-    bc.switchCharset()
+    data.charsetStack = @[csUtf16le]
+    bc.switchCharset(data)
     return 2
   if iq[0] == 0xEF and iq[1] == 0xBB and iq[2] == 0xBF:
-    bc.charsetStack = @[csUtf8]
-    bc.switchCharset()
+    data.charsetStack = @[csUtf8]
+    bc.switchCharset(data)
     return 3
   return 0
 
-proc processData(bc: BufferContext; iq: openArray[uint8]): bool =
+proc processData(bc: BufferContext; data: InputData; iq: openArray[uint8]):
+    bool =
   var si = 0
   if bc.needsBOMSniff:
     if iq.len >= 3: # ehm... TODO
-      si += bc.bomSniff(iq)
+      si += bc.bomSniff(data, iq)
     bc.needsBOMSniff = false
-  if not bc.canSwitch():
+  if not data.canSwitch():
     bc.ctx.errorMode = demReplacement
   for chunk in bc.ctx.decode(iq.toOpenArray(si, iq.high), finish = false):
-    if not bc.processData0(chunk):
-      bc.switchCharset()
+    if not bc.processData0(data, chunk):
+      bc.switchCharset(data)
       return false
   if bc.ctx.failed:
-    bc.switchCharset()
+    bc.switchCharset(data)
     return false
   true
 
@@ -722,8 +724,8 @@ proc dispatchLoadEvent(bc: BufferContext) =
 proc finishLoad(bc: BufferContext; data: InputData) =
   if bc.ctx.td.charset != csUnknown:
     for chunk in bc.ctx.decode([], finish = true):
-      chaAssert bc.processData0(chunk)
-  bc.htmlParser.finish()
+      chaAssert bc.processData0(data, chunk)
+  data.htmlParser.finish()
   bc.document.readyState = rsInteractive
   bc.loader.unregister(data)
   bc.loader.removeCachedItem(data.cacheId)
@@ -869,7 +871,7 @@ proc onload(bc: BufferContext; data: InputData) =
         break
       bc.bytesRead += uint64(n)
     if n != 0:
-      if not bc.processData(iq.toOpenArray(0, n - 1)):
+      if not bc.processData(data, iq.toOpenArray(0, n - 1)):
         if not bc.firstBufferRead:
           reprocess = true
           continue
@@ -945,7 +947,7 @@ proc cancel(bc: BufferContext; handle: PagerHandle) {.proxy.} =
       let data = InputData(it)
       bc.loader.removeCachedItem(data.cacheId)
       data.cacheId = -1
-      bc.htmlParser.finish()
+      data.htmlParser.finish()
   bc.document.readyState = rsInteractive
   bc.state = bsLoaded
   bc.maybeReshape()
@@ -1755,7 +1757,6 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; urls: sink Str;
       ishtml: ishtml,
       loader: loader,
       needsBOMSniff: needsBOMSniff,
-      charsetStack: charsetStack,
       luctx: LUContext(),
       schemes: schemes
     )
@@ -1796,17 +1797,22 @@ proc launchBuffer*(rt: JSRuntime; config: sink BufferConfig; urls: sink Str;
       quit(1)
     rt.getOpaque().logExceptionCb = logException
     bc.window.bc = bc
-    bc.charset = bc.charsetStack.pop()
+    bc.charset = charsetStack.pop()
     istream.setBlocking(false)
     bc.loader.pollData.register(istream.fd, POLLIN)
-    bc.loader.put(InputData(stream: istream))
+    let inputData = InputData(
+      stream: istream,
+      charsetStack: charsetStack
+    )
+    bc.loader.put(inputData)
     bc.addPagerHandle(pstream)
     bc.initDecoder()
-    bc.htmlParser = newHTML5ParserWrapper(bc.window, url, confidence,
+    let htmlParser = newHTML5ParserWrapper(bc.window, url, confidence,
       bc.charset)
-    if bc.htmlParser == nil:
+    if htmlParser == nil:
       discard chaStderr.writeLine("out of memory")
       quit(1)
+    inputData.htmlParser = htmlParser
     bc.document.applyUASheet()
     bc.document.applyUserSheets(bc.config.userStyle)
     bc.document.sheetTitle = bc.config.authorStyleTitle
