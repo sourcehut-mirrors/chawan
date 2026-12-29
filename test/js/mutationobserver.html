@@ -41,8 +41,8 @@ queueMicrotask(() => {
 	assertEquals(b.length, 0);
 	assertEquals(c.length, 1);
 	assertEquals(d.length, 0);
-	assertNotEquals(a, c);
-	assertNotEquals(b, d);
+	assertEquals(a, c);
+	assertEquals(b, d);
 	assertEquals(ok3, true);
 	node.remove();
 	x.textContent = "Success";

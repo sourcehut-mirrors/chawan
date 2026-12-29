@@ -1832,14 +1832,18 @@ proc queueMutationRecord(target: Node; t: MutationRecordType;
         observers.add(ObserverItem(observer: el.observer, oldValue: oldValue))
       elif oldValue:
         observers[i].oldValue = true
-  for it in observers:
+  if observers.len > 0:
+    # It's not clear in the spec if these should be different objects.
+    # What's worse, Blink uses the same objects and Gecko different ones;
+    # we follow Blink because it's more efficient that way.
     let addedNodes = realm.newNodeList(added)
     let removedNodes = realm.newNodeList(removed)
-    it.observer.queueRecord(target.asEventTarget, t, name, namespace, oldValue,
-      addedNodes.asRootRef, removedNodes.asRootRef,
-      previousSibling.asEventTarget, nextSibling.asEventTarget)
-    pendingObservers.add(it.observer)
-  realm.queueMutationJob()
+    for it in observers:
+      it.observer.queueRecord(target.asEventTarget, t, name, namespace,
+        oldValue, addedNodes.asRootRef, removedNodes.asRootRef,
+        previousSibling.asEventTarget, nextSibling.asEventTarget)
+      pendingObservers.add(it.observer)
+    realm.queueMutationJob()
 
 proc assignSlottableDescendants(root: Node) =
   let root = root as ParentNode
