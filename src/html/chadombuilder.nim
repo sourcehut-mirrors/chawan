@@ -62,11 +62,10 @@ proc finish(builder: ChaDOMBuilder) =
     document.scriptsToExecOnLoad = next
     if next == nil:
       document.scriptsToExecOnLoadTail = HTMLScriptElement(nil)
-  let window = document.window
   if document.scriptingEnabled:
     #TODO queue DOM task, then spin event loop
-    window.fireEvent(satDOMContentLoaded, document.asEventTarget,
-      bubbles = true, cancelable = false)
+    document.asEventTarget.fireEvent(satDOMContentLoaded, bubbles = true,
+      cancelable = false)
   #TODO ServiceWorkerContainer etc.
   document.setActiveParser(nil)
 

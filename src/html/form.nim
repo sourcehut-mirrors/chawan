@@ -826,7 +826,7 @@ proc submitFormInit*(form: HTMLFormElement; window: Window;
     )).asEvent
     if event != nil:
       event.setTrusted()
-      let canceled = window.realm.dispatch(form.asEventTarget, event)
+      let canceled = form.asEventTarget.dispatch(event)
       form.firing = false
       if canceled:
         return Request(nil)

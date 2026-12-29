@@ -738,9 +738,7 @@ proc getImageRect(this: HTMLImageElement): tuple[w, h: float64]
 proc isDisabled(link: HTMLLinkElement): bool
 proc execute*(element: HTMLScriptElement)
 proc prepare*(element: HTMLScriptElement)
-proc fetchDescendantsAndLink(element: HTMLScriptElement; script: Script;
-  destination: RequestDestination; onComplete: OnCompleteProc)
-proc fetchSingleModule(element: HTMLScriptElement; ctx: JSContext; url: URL;
+proc fetchSingleModule(element: HTMLScriptElement; realm: JSContext; url: URL;
   destination: RequestDestination; options: ScriptOptions; referrer: URL;
   isTopLevel: bool; onComplete: OnCompleteProc)
 proc updateSheet*(this: HTMLStyleElement)
@@ -1214,10 +1212,11 @@ type LoadEnv {.final.} = ref object of JSTaskEnv
 
 proc fireLoadTask(ctx: JSContext; env: JSTaskEnv): Opt[void] =
   let env = LoadEnv(env)
-  let event = ctx.newTrustedEvent(satLoad, env.element.asEventTarget,
+  let realm = env.element.realm
+  let event = realm.newTrustedEvent(satLoad, env.element.asEventTarget,
     bubbles = false, cancelable = false)
   if event != nil:
-    ctx.fireEvent(event, env.element.asEventTarget)
+    env.element.asEventTarget.fireEvent(event)
   ok()
 
 proc loadImageFinish(opaque: RootRef; response: Response) =
@@ -3769,11 +3768,11 @@ proc reflectEvent(document: Document; target: EventTarget;
   let fun = trace(ctx.newFunction(["event"], value))
   chaAssert ctx != nil
   if JS_IsException(fun.vc):
-    ctx.getGlobal().logException(document.baseURL)
+    ctx.logException(document.baseURL)
   else:
     let res = trace(ctx.eventReflectSetImpl(target, fun.vc, eventType))
     if JS_IsException(res):
-      ctx.getGlobal().logException(document.baseURL)
+      ctx.logException(document.baseURL)
 
 proc applyUASheet*(document: Document) =
   const ua = str(staticRead"res/ua.css")
@@ -7200,13 +7199,14 @@ jsClassPublicDef(HTMLElement):
         element.asElement.addAccessor(dataset.asElementAccessor, satDataset)
     move(dataset)
 
-  proc click(ctx: JSContext; element: HTMLElement) {.jsfunc.} =
-    let event = ctx.newEvent(satClick, element.asEventTarget, bubbles = true,
+  proc click(element: HTMLElement) {.jsfunc.} =
+    let realm = element.realm
+    let event = realm.newEvent(satClick, element.asEventTarget, bubbles = true,
       cancelable = true)
     if event != nil:
-      let canceled = ctx.dispatch(element.asEventTarget, event)
+      let canceled = element.asEventTarget.dispatch(event)
       if not canceled:
-        let window = ctx.getWindow()
+        let window = realm.getWindow()
         if window != nil:
           window.click(element)
 
@@ -7499,7 +7499,7 @@ proc toggleDetailsTask(ctx: JSContext; env: JSTaskEnv): Opt[void] =
     newState: if env.open: satOpen.view() else: satClosed.view()
   ))
   if event != nil:
-    discard ctx.dispatch(element.asEventTarget, event.asEvent)
+    discard element.asEventTarget.dispatch(event.asEvent)
   ok()
 
 # <img>
@@ -7738,68 +7738,69 @@ proc scriptOnReadyAsync(element: HTMLScriptElement) =
         break
       it = it.next
 
-proc fetchClassicScript(element: HTMLScriptElement; url: URL;
+proc fetchClassicScript(element: HTMLScriptElement; url: URL; realm: JSContext;
     cors: CORSAttribute; onComplete: OnCompleteProc): Response =
   if not element.asElement.scriptingEnabled:
     element.markAsReady(ScriptResult(t: srtNull))
     return Response(nil)
-  let ctx = element.realm
-  let window = ctx.getWindow()
-  let request = ctx.createPotentialCORSRequest(url, rdScript, cors)
+  let window = realm.getWindow()
+  let request = realm.createPotentialCORSRequest(url, rdScript, cors)
   request.client = window.asRootRef
   return window.loader.doRequest(request)
 
-proc fetchExternalModuleGraph(element: HTMLScriptElement; ctx: JSContext;
-    url: URL; options: ScriptOptions; onComplete: OnCompleteProc) =
+proc fetchDescendantsAndLink(element: HTMLScriptElement; realm: JSContext;
+    script: Script; destination: RequestDestination;
+    onComplete: OnCompleteProc) =
+  let record = script.record
+  if JS_ResolveModule(realm, record.vc) < 0 or
+      realm.setImportMeta(record.vc, true) == fjErr:
+    realm.logException(script.baseURL)
+  else:
+    let rt = JS_GetRuntime(realm)
+    let inScript = rt.getOpaque().inScript
+    block:
+      let res = realm.evalFunction(record.toJSValue()) # consumes record
+      if JS_IsException(res):
+        realm.logException(script.baseURL)
+      # note: res is discarded in the spec too
+    rt.cleanUpScript(inScript)
+
+proc fetchExternalModuleGraph(element: HTMLScriptElement; url: URL;
+    realm: JSContext; options: ScriptOptions; onComplete: OnCompleteProc) =
   if not element.asElement.scriptingEnabled:
     element.onComplete(ScriptResult(t: srtNull))
     return
   element.fetchSingleModule(
-    ctx,
+    realm,
     url,
     rdScript,
     options,
-    parseURL0("about:client", ctx),
+    parseURL0("about:client", realm),
     isTopLevel = true,
     onComplete = proc(element: HTMLScriptElement; res: ScriptResult) =
       if res.t == srtNull:
         element.onComplete(res)
       else:
-        element.fetchDescendantsAndLink(res.script, rdScript, onComplete)
+        #TODO take realm as param
+        let realm = element.realm
+        element.fetchDescendantsAndLink(realm, res.script, rdScript,
+          onComplete)
   )
 
-proc fetchInlineModuleGraph(element: HTMLScriptElement; sourceText: Str;
-    url: URL; options: ScriptOptions; onComplete: OnCompleteProc) =
-  let window = element.asNode.document.window
-  let ctx = window.realm #TODO element realm?
-  let res = ctx.newJSModuleScript(sourceText, url, options, window.settings)
+proc fetchInlineModuleGraph(element: HTMLScriptElement; realm: JSContext;
+    sourceText: Str; url: URL; options: ScriptOptions;
+    onComplete: OnCompleteProc) =
+  let settings = realm.getEnvSettings()
+  let res = realm.newJSModuleScript(sourceText, url, options, settings)
   if JS_IsException(res.script.record):
-    window.logException(res.script.baseURL)
+    realm.getGlobal().logException(res.script.baseURL)
     element.onComplete(ScriptResult(t: srtNull))
   else:
-    element.fetchDescendantsAndLink(res.script, rdScript, onComplete)
-
-proc fetchDescendantsAndLink(element: HTMLScriptElement; script: Script;
-    destination: RequestDestination; onComplete: OnCompleteProc) =
-  let window = element.asNode.document.window
-  let ctx = window.realm #TODO element realm?
-  let record = script.record
-  if JS_ResolveModule(ctx, record.vc) < 0 or
-      ctx.setImportMeta(record.vc, true) == fjErr:
-    window.logException(script.baseURL)
-  else:
-    let rt = JS_GetRuntime(ctx)
-    let inScript = rt.getOpaque().inScript
-    block:
-      let res = ctx.evalFunction(record.toJSValue()) # consumes record
-      if JS_IsException(res):
-        window.logException(script.baseURL)
-      # note: res is discarded in the spec too
-    rt.cleanUpScript(inScript)
+    element.fetchDescendantsAndLink(realm, res.script, rdScript, onComplete)
 
 type
   FetchModuleEnv {.final.} = ref object of BlobOpaque
-    window: Window
+    realm: JSContextTraced
     element: HTMLScriptElement
     settings: EnvironmentSettings
     url: URL
@@ -7811,23 +7812,22 @@ type
 proc onFinishFetchModule(response: Response; opaque: RootRef; success: bool) =
   let env = FetchModuleEnv(opaque)
   let url = env.url
-  let window = env.window
   let settings = env.settings
   let element = env.element
   let moduleType = env.moduleType
   let onComplete = env.onComplete
   let contentType = response.getContentType()
-  let ctx = window.realm #TODO element realm?
+  let realm = env.realm.p
   if not success:
     let res = ScriptResult(t: srtNull)
     settings.moduleMap.put(url, moduleType, res)
     element.onComplete(res)
   elif contentType.isJavaScriptType():
     let source = env.takeBuf().toStr().toValidUTF8()
-    let res = ctx.newJSModuleScript(source, url, env.options, settings)
+    let res = realm.newJSModuleScript(source, url, env.options, settings)
     #TODO can't we just return null from newJSModuleScript?
     if JS_IsException(res.script.record.vc):
-      window.logException(res.script.baseURL)
+      realm.logException(res.script.baseURL)
       element.onComplete(ScriptResult(t: srtNull))
     else:
       if env.referrerPolicy.isOk:
@@ -7848,14 +7848,14 @@ proc fetchSingleModuleResponse(opaque: RootRef; response: Response) =
   else:
     env.referrerPolicy = response.getReferrerPolicy()
     response.onFinish = onFinishFetchModule
-    env.window.loader.blob(response, env)
+    env.realm.p.getWindow().loader.blob(response, env)
 
-proc fetchSingleModule(element: HTMLScriptElement; ctx: JSContext; url: URL;
+proc fetchSingleModule(element: HTMLScriptElement; realm: JSContext; url: URL;
     destination: RequestDestination; options: ScriptOptions;
     referrer: URL; isTopLevel: bool; onComplete: OnCompleteProc) =
   let moduleType = mtJavascript
   #TODO moduleRequest
-  let window = ctx.getWindow()
+  let window = realm.getWindow()
   let settings = window.settings
   let res = settings.moduleMap.get(url, moduleType)
   if res != nil:
@@ -7871,7 +7871,7 @@ proc fetchSingleModule(element: HTMLScriptElement; ctx: JSContext; url: URL;
     rmCors
   #TODO client
   #TODO initiator type
-  let request = ctx.newRequest(
+  let request = realm.newRequest(
     url,
     referrer = referrer,
     destination = destination,
@@ -7880,7 +7880,7 @@ proc fetchSingleModule(element: HTMLScriptElement; ctx: JSContext; url: URL;
   #TODO set up module script request
   #TODO performFetch
   let opaque = FetchModuleEnv(
-    window: window,
+    realm: realm.dup(),
     element: element,
     url: url,
     settings: settings,
@@ -7892,9 +7892,9 @@ proc fetchSingleModule(element: HTMLScriptElement; ctx: JSContext; url: URL;
 
 proc execute*(element: HTMLScriptElement) =
   let document = element.asNode.document
+  #TODO realm should be stored in scriptResult I think
   let realm = element.realm
-  let window = realm.getWindow()
-  if document != element.preparationTimeDocument or window == nil:
+  if document != element.preparationTimeDocument:
     return
   let i = document.findRenderBlocking(element.asElement)
   if i >= 0:
@@ -7904,7 +7904,7 @@ proc execute*(element: HTMLScriptElement) =
   if element.scriptResult == nil:
     return
   if element.scriptResult.t == srtNull:
-    window.fireEvent(satError, element.asEventTarget, bubbles = false,
+    element.asEventTarget.fireEvent(satError, bubbles = false,
       cancelable = false)
     return
   let needsInc = element.external or element.scriptType == stModule
@@ -7919,23 +7919,23 @@ proc execute*(element: HTMLScriptElement) =
       HTMLScriptElement(nil)
     let script = element.scriptResult.script
     if JS_IsException(script.record.vc):
-      window.logException(script.baseURL)
+      realm.logException(script.baseURL)
     else:
-      if window.settings.scripting != smFalse:
+      if script.settings.scripting != smFalse:
         element.prepare()
         let rt = JS_GetRuntime(realm)
         let inScript = rt.getOpaque().inScript
         let record = script.record.toJSValue()
         let ret = realm.evalFunction(record) # consumes record
         if JS_IsException(ret):
-          window.logException(script.baseURL)
+          realm.logException(script.baseURL)
         rt.cleanUpScript(inScript)
     document.currentScript = oldCurrentScript
   else: discard #TODO
   if needsInc:
     dec document.ignoreDestructiveWrites
   if element.external:
-    window.fireEvent(satLoad, element.asEventTarget, bubbles = false,
+    element.asEventTarget.fireEvent(satLoad, bubbles = false,
       cancelable = false)
 
 # https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
@@ -7946,7 +7946,8 @@ proc prepare*(element: HTMLScriptElement) =
   element.parserDocument = Document(nil)
   if parserDocument != nil and not element.asElement.attrb(satAsync):
     element.forceAsync = true
-  let realm = element.realm
+  let document = element.asNode.document
+  let realm = document.realm
   let window = realm.getWindow()
   let sourceText = element.asParentNode.childTextContent
   if not element.asElement.attrb(satSrc) and sourceText == "" or
@@ -7970,7 +7971,6 @@ proc prepare*(element: HTMLScriptElement) =
     element.parserDocument = parserDocument
     element.forceAsync = false
   element.alreadyStarted = true
-  let document = element.asNode.document
   element.preparationTimeDocument = document
   if parserDocument != nil and parserDocument != document or
       not element.asElement.scriptingEnabled or
@@ -8004,7 +8004,7 @@ proc prepare*(element: HTMLScriptElement) =
     let url = document.parseURL0(src)
     element.external = src != "" and element.scriptType != stImportMap
     if element.scriptType == stImportMap or url == nil:
-      window.fireEvent(satError, element.asEventTarget, bubbles = false,
+      element.asEventTarget.fireEvent(satError, bubbles = false,
         cancelable = false)
       return
     if element.asElement.isRenderBlocking():
@@ -8013,10 +8013,9 @@ proc prepare*(element: HTMLScriptElement) =
     if document.findRenderBlocking(element.asElement) >= 0:
       options.renderBlocking = true
     if element.scriptType == stClassic:
-      response = element.fetchClassicScript(url, classicCORS, markAsReady)
+      response = element.fetchClassicScript(url, realm, classicCORS, markAsReady)
     else: # stModule
-      element.fetchExternalModuleGraph(document.realm, url, options,
-        markAsReady)
+      element.fetchExternalModuleGraph(url, realm, options, markAsReady)
   else:
     let baseURL = document.baseURL
     case element.scriptType
@@ -8029,7 +8028,8 @@ proc prepare*(element: HTMLScriptElement) =
       if element.asElement.isRenderBlocking():
         element.asElement.blockRendering()
         options.renderBlocking = true
-      element.fetchInlineModuleGraph(sourceText, baseURL, options, markAsReady)
+      element.fetchInlineModuleGraph(realm, sourceText, baseURL, options,
+        markAsReady)
     of stImportMap:
       #TODO
       element.markAsReady(ScriptResult(t: srtNull))

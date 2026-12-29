@@ -375,7 +375,7 @@ type
 
 proc progressEventTask(ctx: JSContext; env: JSTaskEnv): Opt[void] =
   let env = ProgressEnv(env)
-  ctx.fireProgressEvent(env.this, env.name, env.loaded, env.length)
+  env.this.fireProgressEvent(env.name, env.loaded, env.length)
   ok()
 
 proc fulfillReadTask(ctx: JSContext; env: JSTaskEnv): Opt[void] =
@@ -395,12 +395,11 @@ proc fulfillReadTask(ctx: JSContext; env: JSTaskEnv): Opt[void] =
     this.result = ?ctx.package(this.blob.toOpenArray(), this.blob.contentType,
       this.packageType, env.encoding)
   let len = env.len
-  ctx.fireProgressEvent(this.asEventTarget, satLoad, int64(len), int64(len))
+  this.asEventTarget.fireProgressEvent(satLoad, int64(len), int64(len))
   if this.abort != nil and this.abort.signal.aborted:
     return ok()
   if this.readyState == frsDone:
-    ctx.fireProgressEvent(this.asEventTarget, satLoadend, int64(len),
-      int64(len))
+    this.asEventTarget.fireProgressEvent(satLoadend, int64(len), int64(len))
   ok()
 
 proc startReadTask(ctx: JSContext; env: JSTaskEnv): Opt[void] =
@@ -463,9 +462,9 @@ jsClassDef(FileReader):
         discard ?trace(ctx.abort(this.abort))
         this.readyState = frsDone
       JS_GetRuntime(ctx).filterTasks(filterFileReaderTask, nil)
-      ctx.fireProgressEvent(this.asEventTarget, satAbort, 0, 0)
+      this.asEventTarget.fireProgressEvent(satAbort, 0, 0)
       if this.readyState != frsLoading:
-        ctx.fireProgressEvent(this.asEventTarget, satLoadend, 0, 0)
+        this.asEventTarget.fireProgressEvent(satLoadend, 0, 0)
     ok()
 
   proc readyState(this: FileReader): uint16 {.jsfget.} =

@@ -718,7 +718,7 @@ proc dispatchLoadEvent(bc: BufferContext) =
   let ctx = window.document.realm
   let event = ctx.newTrustedEvent(satLoad, window.document.asEventTarget,
     bubbles = false, cancelable = false)
-  discard ctx.dispatch(window.asEventTarget, event, targetOverride = true)
+  discard window.asEventTarget.dispatch(event, targetOverride = true)
   bc.maybeReshape()
 
 proc finishLoad(bc: BufferContext; data: InputData) =
@@ -1005,9 +1005,8 @@ proc implicitSubmit(bc: BufferContext; input: HTMLInputElement): Request =
 proc updateInput(bc: BufferContext; element: Element; s: Str;
     isFile: bool) =
   if bc.config.scripting != smFalse:
-    let window = bc.window
     if isFile:
-      window.fireEvent(satInput, element.asEventTarget, bubbles = true,
+      element.asEventTarget.fireEvent(satInput, bubbles = true,
         cancelable = true)
     else:
       let inputEvent = element.realm.newInputEvent(satInput.view(),
@@ -1020,8 +1019,8 @@ proc updateInput(bc: BufferContext; element: Element; s: Str;
       ).asEvent
       if inputEvent != nil:
         inputEvent.setTrusted()
-        window.fireEvent(inputEvent, element.asEventTarget)
-    bc.window.fireEvent(satChange, element.asEventTarget, bubbles = true,
+        element.asEventTarget.fireEvent(inputEvent)
+    element.asEventTarget.fireEvent(satChange, bubbles = true,
       cancelable = true)
   bc.maybeReshape()
 
@@ -1045,7 +1044,7 @@ proc readSuccess0(bc: BufferContext; s: Str; fd: cint): Request =
       let textarea = HTMLTextAreaElement(focus)
       textarea.setValue(s.asDOMString)
       if bc.config.scripting != smFalse:
-        bc.window.fireEvent(satChange, textarea.asEventTarget, bubbles = true,
+        textarea.asEventTarget.fireEvent(satChange, bubbles = true,
           cancelable = true)
       bc.updateInput(focus, s, isFile = false)
     else: discard
@@ -1110,7 +1109,7 @@ proc click(bc: BufferContext; option: HTMLOptionElement): ClickResult =
     if select.asElement.attrb(satMultiple):
       option.setSelected(not option.selected)
       if bc.config.scripting != smFalse:
-        bc.window.fireEvent(satChange, select.asEventTarget, bubbles = true,
+        select.asEventTarget.fireEvent(satChange, bubbles = true,
           cancelable = true)
       bc.maybeReshape()
       return initClickResult()
@@ -1198,9 +1197,9 @@ proc click(bc: BufferContext; input: HTMLInputElement): ClickResult =
     input.setChecked(not input.checked)
     if bc.config.scripting != smFalse:
       # Note: not an InputEvent.
-      bc.window.fireEvent(satInput, input.asEventTarget, bubbles = true,
+      input.asEventTarget.fireEvent(satInput, bubbles = true,
         cancelable = true)
-      bc.window.fireEvent(satChange, input.asEventTarget, bubbles = true,
+      input.asEventTarget.fireEvent(satChange, bubbles = true,
         cancelable = true)
     bc.maybeReshape()
     initClickResult()
@@ -1209,9 +1208,9 @@ proc click(bc: BufferContext; input: HTMLInputElement): ClickResult =
     input.setChecked(true)
     if not wasChecked and bc.config.scripting != smFalse:
       # See above.
-      bc.window.fireEvent(satInput, input.asEventTarget, bubbles = true,
+      input.asEventTarget.fireEvent(satInput, bubbles = true,
         cancelable = true)
-      bc.window.fireEvent(satChange, input.asEventTarget, bubbles = true,
+      input.asEventTarget.fireEvent(satChange, bubbles = true,
         cancelable = true)
     bc.maybeReshape()
     initClickResult()
@@ -1302,17 +1301,18 @@ proc click(bc: BufferContext; handle: PagerHandle;
     if element != nil:
       bc.clickResult = initClickResult()
       let init = bc.initMouseEventInit(0, 0, cursorx, cursory, n)
-      let ctx = element.realm
-      let event = ctx.newMouseEvent(satClick.view(), init).asEvent
+      let realm = element.realm
+      let event = realm.newMouseEvent(satClick.view(), init).asEvent
       if event != nil:
         event.setTrusted()
-        canceled = ctx.dispatch(element.asEventTarget, event)
+        canceled = element.asEventTarget.dispatch(event)
         if n == 2:
           let init = bc.initMouseEventInit(0, 0, cursorx, cursory, n)
-          let event = ctx.newMouseEvent(satDblclick.view(), init).asEvent
+          let event = realm.newMouseEvent(satDblclick.view(), init).asEvent
           if event != nil:
             event.setTrusted()
-            discard ctx.dispatch(element.asEventTarget, event)
+            #TODO canceled?
+            element.asEventTarget.fireEvent(event)
       bc.maybeReshape()
       if bc.clickResult.t != crtNone:
         return bc.clickResult
@@ -1341,7 +1341,7 @@ proc contextMenu(bc: BufferContext; handle: PagerHandle;
       let event = ctx.newMouseEvent(satContextmenu.view(), init).asEvent
       if event != nil:
         event.setTrusted()
-        canceled = ctx.dispatch(element.asEventTarget, event)
+        canceled = element.asEventTarget.dispatch(event)
       bc.maybeReshape()
   canceled
 
@@ -1352,7 +1352,7 @@ proc select(bc: BufferContext; handle: PagerHandle; selected: int32):
     if selected != -1 and select.selectedIndex != selected:
       select.setSelectedIndex(selected)
       if bc.config.scripting != smFalse:
-        bc.window.fireEvent(satChange, select.asEventTarget, bubbles = true,
+        select.asEventTarget.fireEvent(satChange, bubbles = true,
           cancelable = true)
     bc.restoreFocus()
     bc.maybeReshape()

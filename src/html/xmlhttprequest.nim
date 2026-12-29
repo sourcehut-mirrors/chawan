@@ -92,10 +92,10 @@ proc parseMethod(ctx: JSContext; s: DOMString): Opt[HttpMethod] =
 
 proc fireProgressEvent(window: Window; target: EventTarget; name: StaticAtom;
     loaded, length: int64) =
-  window.realm.fireProgressEvent(target, name, loaded, length)
+  target.fireProgressEvent(name, loaded, length)
 
 proc fireReadyStateChangeEvent(window: Window; target: XMLHttpRequest) =
-  window.fireEvent(satReadystatechange, target.asEventTarget, bubbles = false,
+  target.asEventTarget.fireEvent(satReadystatechange, bubbles = false,
     cancelable = false)
 
 proc checkOpened(ctx: JSContext; this: XMLHttpRequest): Opt[void] =
@@ -120,10 +120,10 @@ proc errorSteps(window: Window; this: XMLHttpRequest; name: StaticAtom) =
     if xhrfUploadComplete notin this.flags:
       this.flags.incl(xhrfUploadComplete)
       if xhrfUploadListener in this.flags:
-        window.fireProgressEvent(this.upload.asEventTarget, name, 0, 0)
-        window.fireProgressEvent(this.upload.asEventTarget, satLoadend, 0, 0)
-    window.fireProgressEvent(this.asEventTarget, name, 0, 0)
-    window.fireProgressEvent(this.asEventTarget, satLoadend, 0, 0)
+        this.upload.asEventTarget.fireProgressEvent(name, 0, 0)
+        this.upload.asEventTarget.fireProgressEvent(satLoadend, 0, 0)
+    this.asEventTarget.fireProgressEvent(name, 0, 0)
+    this.asEventTarget.fireProgressEvent(satLoadend, 0, 0)
 
 proc handleErrors(window: Window; this: XMLHttpRequest; ctx: JSContext):
     Opt[void] =
@@ -167,8 +167,8 @@ proc onReadXHR(response: Response; opaque: RootRef) =
   if this.readyState == xhrsHeadersReceived:
     this.readyState = xhrsLoading
     window.fireReadyStateChangeEvent(this)
-  window.fireProgressEvent(this.asEventTarget, satProgress,
-    int64(this.received.len), opaque.len)
+  this.asEventTarget.fireProgressEvent(satProgress, int64(this.received.len),
+    opaque.len)
 
 proc onFinishXHR(response: Response; opaque: RootRef; success: bool) =
   let opaque = XHROpaque(opaque)

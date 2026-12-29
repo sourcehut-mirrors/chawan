@@ -185,8 +185,7 @@ proc getClassID*(t: typedesc[EventTarget]): JSClassID
 proc getClassID(t: typedesc[AbortSignal]): JSClassID
 proc getClassID*(t: typedesc[Event]): JSClassID
 proc getClassID(t: typedesc[MessageEvent]): JSClassID
-proc dispatch*(ctx: JSContext; target: EventTarget; event: Event;
-  targetOverride = false): bool
+proc dispatch*(target: EventTarget; event: Event; targetOverride = false): bool
 
 # Forward declaration hack
 proc isDefaultPassive(target: EventTarget): bool {.importc: "cha_$1".}
@@ -550,7 +549,7 @@ jsClassDef(ProgressEvent):
       event.asEvent.innerEventCreationSteps(EventInit(init))
     event
 
-proc fireProgressEvent*(ctx: JSContext; target: EventTarget; name: StaticAtom;
+proc fireProgressEvent*(target: EventTarget; name: StaticAtom;
     loaded, length: int64) =
   let event = target.realm.newProgressEvent(name.view(), ProgressEventInit(
     loaded: float64(loaded),
@@ -559,7 +558,7 @@ proc fireProgressEvent*(ctx: JSContext; target: EventTarget; name: StaticAtom;
   ))
   if event != nil:
     event.asEvent.setTrusted()
-    discard ctx.dispatch(target, event.asEvent)
+    discard target.dispatch(event.asEvent)
 
 # ToggleEvent
 type ToggleEventInit* = object of EventInit
@@ -935,10 +934,14 @@ proc dispatchEvent0(dctx: var DispatchContext; item: DispatchItem) =
     if efStopImmediatePropagation in event.flags:
       break
 
-proc dispatch*(ctx: JSContext; target: EventTarget; event: Event;
-    targetOverride = false): bool =
-  let prev = ctx.setEvent(event)
-  var dctx = DispatchContext(ctx: ctx, event: event)
+proc dispatch*(target: EventTarget; event: Event; targetOverride = false):
+    bool =
+  # returns true if canceled, false otherwise
+  let realm = target.realm
+  #TODO we should set the event for the handler's relevant realm instead
+  # (alas, JS objects are currently not guaranteed to have one...)
+  let prev = realm.setEvent(event)
+  var dctx = DispatchContext(ctx: realm, event: event)
   event.flags.incl(efDispatch)
   if not targetOverride:
     event.target = target
@@ -959,8 +962,18 @@ proc dispatch*(ctx: JSContext; target: EventTarget; event: Event;
     dctx.dispatchEvent0(item)
   event.eventPhase = 0
   event.flags.excl(efDispatch)
-  discard ctx.setEvent(prev)
+  discard realm.setEvent(prev)
   return dctx.canceled
+
+proc fireEvent*(target: EventTarget; event: Event) =
+  discard target.dispatch(event)
+
+proc fireEvent*(target: EventTarget; name: StaticAtom;
+    bubbles, cancelable: bool) =
+  let realm = target.realm
+  let event = realm.newTrustedEvent(name, target, bubbles, cancelable)
+  if event != nil:
+    discard target.dispatch(event)
 
 jsClassPublicDef(EventTarget):
   proc mark(rt: JSRuntime; this: EventTarget; markFunc: JS_MarkFunc)
@@ -1010,7 +1023,7 @@ jsClassPublicDef(EventTarget):
       return JS_ThrowDOMException(ctx, "InvalidStateError",
         "event is not initialized")
     event.flags.excl(efTrusted)
-    ctx.toJS(not ctx.dispatch(this, event))
+    ctx.toJS(not this.dispatch(event))
 
 proc addEventGetSetImpl*(ctx: JSContext; obj: JSObject; id: JSClassID;
     atoms: openArray[StaticAtom]; get: JSGetterMagicFunction;
@@ -1114,7 +1127,7 @@ jsClassDef(AbortController):
       let event = ctx.newTrustedEvent(satAbort, signal.asEventTarget,
         bubbles = false, cancelable = false)
       if event != nil:
-        discard ctx.dispatch(signal.asEventTarget, event)
+        signal.asEventTarget.fireEvent(event)
     return JS_UNDEFINED
 
 proc addEventTarget*(ctx: JSContext): JSCode =

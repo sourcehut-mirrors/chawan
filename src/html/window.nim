@@ -60,7 +60,7 @@ type
     contentType*: CAtom
 
   Script* = ref object
-    settings: EnvironmentSettings
+    settings*: EnvironmentSettings
     baseURL*: URL
     options*: ScriptOptions
     mutedErrors*: bool
@@ -799,6 +799,9 @@ proc getGlobal*(ctx: JSContext): Window =
 proc getWindow*(ctx: JSContext): Window =
   cast[Window](ctx.getOpaque().globalObj)
 
+proc getEnvSettings*(ctx: JSContext): EnvironmentSettings =
+  ctx.getGlobal().settings
+
 proc getOrigin(ctx: JSContext): Origin {.exportc: "cha_$1".} =
   ctx.getGlobal().settings.origin
 
@@ -880,6 +883,9 @@ proc logException*(window: Window; url: URL) =
   window.console.error(str("Exception in document"), url.toStr(),
     window.realm.getExceptionMsg())
 
+proc logException*(ctx: JSContext; url: URL) =
+  ctx.getGlobal().logException(url)
+
 proc sheetLoaded*(window: Window) =
   inc window.loadedSheetNum
   if window.bc != nil:
@@ -894,18 +900,6 @@ proc getImageId*(window: Window): int =
   let id = window.imageId
   inc window.imageId
   id
-
-proc fireEvent*(ctx: JSContext; event: Event; target: EventTarget) =
-  discard ctx.dispatch(target, event)
-
-proc fireEvent*(window: Window; event: Event; target: EventTarget) =
-  window.realm.fireEvent(event, target)
-
-proc fireEvent*(window: Window; name: StaticAtom; target: EventTarget;
-    bubbles, cancelable: bool) =
-  let event = target.realm.newTrustedEvent(name, target, bubbles, cancelable)
-  if event != nil:
-    window.fireEvent(event, target)
 
 #TODO CORS: get prototype proxy
 proc setLocation(ctx: JSContext; window: Window; s: Str): JSValue =
@@ -942,15 +936,17 @@ proc microtaskJob(ctx: JSContext; argc: cint; argv: JSValueConstArray):
   JS_Call(ctx, argv[0], JS_UNDEFINED.vc, 0, nil)
 
 type PostMessageEnv {.final.} = ref object of JSTaskEnv
+  window: Window
   data: JSValueTraced
 
 proc postMessageJob(ctx: JSContext; env: JSTaskEnv): Opt[void] =
   let env = PostMessageEnv(env)
-  let event = ctx.newMessageEvent(satMessage.view(),
+  let window = move(env.window)
+  let realm = window.realm
+  let event = realm.newMessageEvent(satMessage.view(),
     MessageEventInit(data: move(env.data)))
   if event != nil:
-    let window = ctx.getWindow()
-    window.fireEvent(event.asEvent, window.asEventTarget)
+    window.asEventTarget.fireEvent(event.asEvent)
   ok()
 
 proc animationFrameHandler(ctx: JSContext; this: JSValueConst; argc: cint;
@@ -1085,9 +1081,12 @@ jsClassDef(Window):
   proc postMessage(ctx: JSContext; window: Window; value: JSValueConst):
       Opt[void] {.jsfunc.} =
     let s = ?ctx.serialize(value)
-    let ctx = window.realm # target realm
-    let data = ?trace(ctx.deserialize(s))
-    ctx.queueTask(jtsPostMessage, postMessageJob, PostMessageEnv(data: data))
+    let targetRealm = window.realm
+    let data = ?trace(targetRealm.deserialize(s))
+    ctx.queueTask(jtsPostMessage, postMessageJob, PostMessageEnv(
+      window: window,
+      data: data
+    ))
 
   proc requestAnimationFrame(ctx: JSContext; window: Window;
       callback: JSCallback): JSValue {.jsfunc.} =
