@@ -1131,7 +1131,7 @@ jsClassDef(Window):
     ctx.getDocumentCustomElements(window.internalDocument)
 
   proc open(ctx: JSContext; window: Window; s: Str): JSValue {.jsuffunc.} =
-    ctx.open(window, s)
+    ctx.setLocation(window, s)
 
 proc windowAutoInitGetter(ctx: JSContext; this: JSValueConst; argc: cint;
     argv: JSValueConstArray; magic: cint; func_data: JSValueArray): JSValue
