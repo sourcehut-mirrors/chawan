@@ -1408,9 +1408,12 @@ proc loadCookieStream(ctx: var LoaderContext; handle: InputHandle;
   of pbrUnregister:
     ctx.close(handle)
 
-proc loadAbout(ctx: var LoaderContext; handle: InputHandle;
-    request: RawRequest) =
+proc loadAbout(ctx: var LoaderContext; client: ClientHandle;
+    handle: InputHandle; request: RawRequest) =
   let url = request.url
+  if not ctx.isPrivileged(client) and url.pathname != "blank":
+    ctx.rejectHandle(handle, ceDisallowedURL)
+    return
   if url.pathname == "blank":
     ctx.loadDataSend(handle, str(""), str("text/html"))
   elif url.pathname == "chawan":
@@ -1465,6 +1468,11 @@ proc loadSetCookie(ctx: var LoaderContext; client: ClientHandle;
 proc loadXChaCookie(ctx: var LoaderContext; client: ClientHandle;
     handle: InputHandle; request: RawRequest) =
   let url = request.url
+  if not ctx.isPrivileged(client) and
+      url.pathname != "get-all" and
+      url.pathname != "set":
+    ctx.rejectHandle(handle, ceDisallowedURL)
+    return
   if url.pathname == "get-all":
     ctx.loadGetCookie(client, handle)
   elif url.pathname == "set":
@@ -1537,7 +1545,7 @@ proc loadResource(ctx: var LoaderContext; client: ClientHandle;
     of stData:
       ctx.loadData(handle, request)
     of stAbout:
-      ctx.loadAbout(handle, request)
+      ctx.loadAbout(client, handle, request)
     of stXChaCookie:
       if request.internal:
         ctx.loadXChaCookie(client, handle, request)
