@@ -55,7 +55,6 @@ type JSKeyValuePair*[K, T] = object
 #   empty string (instead of being rejected).
 # * DOMStringNil: same as DOMString, but JS_NULL is translated to nil.
 # * Str: USVString in the spec, encodes surrogates as U+FFFD.
-# * string: treated as USVString.
 # * ByteString: rejects codepoints greater than U+00FF.
 # * CSSOMString: the spec allows aliasing this to DOMString or USVString.
 #   We use USVString to reduce malformed UTF-8.
