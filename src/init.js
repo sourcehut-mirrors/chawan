@@ -3231,7 +3231,7 @@ const ReTextStart = /\S/gu;
             this.markPos();
             return true;
         } else if (alert)
-            this.alert("No such hint");
+            pager.alert("No such hint");
         return false;
     }
 
